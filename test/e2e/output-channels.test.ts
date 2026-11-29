@@ -22,4 +22,15 @@ describe("output channels", () => {
       stderr: "",
     });
   });
+
+  it("keeps going when stderr's reader goes away", async () => {
+    const child = spawn(process.execPath, ["src/main.ts", "--bogus"], {
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+
+    child.stderr.destroy();
+    await once(child, "close");
+
+    expect(child.exitCode).toBe(2);
+  });
 });

@@ -15,3 +15,15 @@ Example:
 [PACCA_UNEXPECTED] pacca stopped on an error it did not expect
 ╰▶ fix: report it as a bug in pacca, with all of this output
 ```
+
+## PACCA_USAGE
+
+- Why: unknown option '--colour'
+- Fix: run `pacca --help` to see the commands and options
+
+Example:
+
+```text
+[PACCA_USAGE] unknown option '--colour'
+╰▶ fix: run `pacca --help` to see the commands and options
+```

@@ -28,6 +28,11 @@ export const ENTRIES = {
     fix: "report it as a bug in pacca, with all of this output",
     why: "pacca stopped on an error it did not expect",
   },
+  PACCA_USAGE: {
+    example: { code: "PACCA_USAGE", detail: "unknown option '--colour'" },
+    fix: "run `pacca --help` to see the commands and options",
+    why: ({ detail }) => detail,
+  },
 } satisfies { readonly [Code in ProblemCode]: Entry<Code> };
 
 export const createCatalog = (docsFile?: URL) =>

@@ -2,6 +2,7 @@ import type { ExitStatus } from "./exit.ts";
 
 export interface ProblemFields {
   readonly PACCA_UNEXPECTED: { readonly cause: unknown };
+  readonly PACCA_USAGE: { readonly detail: string };
 }
 
 export type ProblemCode = keyof ProblemFields;
@@ -15,4 +16,5 @@ export type Problem<Code extends ProblemCode = ProblemCode> = {
 
 export const EXIT_STATUS_BY_CODE = {
   PACCA_UNEXPECTED: 1,
+  PACCA_USAGE: 2,
 } as const satisfies Record<ProblemCode, ExitStatus>;
