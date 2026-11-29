@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { PaccaError } from "../domain/problems.ts";
 import { COMMANDS } from "./commands.ts";
 import type { CommandName, Globals } from "./commands.ts";
 import { createProgram } from "./program.ts";
@@ -51,6 +52,33 @@ describe("the example in each command's help", () => {
     const runs = await runsOf(args);
 
     expect(runs.map((ran) => ran.command)).toStrictEqual([command]);
+  });
+});
+
+describe("repository arguments", () => {
+  it.each([
+    { args: ["status", "cortx-api"] },
+    { args: ["sync", "cortx-api"] },
+    { args: ["install", "cortx-api"] },
+    { args: ["install", "--remove", "cortx-api"] },
+    { args: ["link", "cortx-api", "dev"] },
+  ])("pacca $args stops before it runs anything", async ({ args }) => {
+    const runs: CommandName[] = [];
+
+    const parsing = createProgram(SILENT, (command) => {
+      runs.push(command);
+    }).parseAsync(args, { from: "user" });
+
+    await expect(parsing).rejects.toStrictEqual(
+      new PaccaError([
+        {
+          closest: "cortex-api",
+          code: "PACCA_UNKNOWN_REPO",
+          name: "cortx-api",
+        },
+      ])
+    );
+    expect(runs).toStrictEqual([]);
   });
 });
 

@@ -1,0 +1,47 @@
+import { closest } from "../utils/closest.ts";
+import type { Problem } from "./problems.ts";
+
+const PREFIX = "pacca-";
+
+export const REPOS = [
+  "pacca-control-plane",
+  "pacca-infrastructure",
+  "pacca-cortex-api",
+  "pacca-cortex-ui",
+  "pacca-synapse-api",
+  "pacca-synapse-ui",
+  "pacca-connector-work-items",
+  "pacca-connector-code",
+  "pacca-connector-notifications",
+  "pacca-connector-inference",
+  "pacca-requirements",
+  "pacca-container-orchestrator",
+  "pacca-agent-runner",
+] as const satisfies readonly `${typeof PREFIX}${string}`[];
+
+export type RepoName = (typeof REPOS)[number];
+
+export const shortName = (name: RepoName) => name.slice(PREFIX.length);
+
+const findRepo = (typed: string) =>
+  REPOS.find((name) => name === typed || shortName(name) === typed) ?? null;
+
+const FORMS = REPOS.flatMap((name) => [name, shortName(name)]);
+
+export const unknownRepo = (typed: string) =>
+  ({
+    closest: closest(typed, FORMS),
+    code: "PACCA_UNKNOWN_REPO",
+    name: typed,
+  }) satisfies Problem;
+
+export const parseRepoNames = (typed: readonly string[]) => {
+  const found = new Set(typed.map(findRepo));
+
+  return {
+    names: REPOS.filter((name) => found.has(name)),
+    problems: typed.flatMap((name) =>
+      findRepo(name) === null ? [unknownRepo(name)] : []
+    ),
+  };
+};

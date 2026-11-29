@@ -6,14 +6,20 @@ const DOCS = new URL("../../docs/diagnostics.md", import.meta.url).href;
 
 const TOP_LEVEL_FIX = "run `pacca --help` to see the commands and options";
 
+const REPO_LIST =
+  "repositories are control-plane, infrastructure, cortex-api, cortex-ui, synapse-api, synapse-ui, connector-work-items, connector-code, connector-notifications, connector-inference, requirements, container-orchestrator, and agent-runner, each with or without 'pacca-'";
+
+const problemText = (code: string, why: string, fix: string) =>
+  [
+    `[${code}] ${why}`,
+    `├▶ fix: ${fix}`,
+    `╰▶ see: ${DOCS}#${code.toLowerCase()}`,
+    "",
+  ].join("\n");
+
 const usageError = (detail: string, fix: string) => ({
   status: 2,
-  stderr: [
-    `[PACCA_USAGE] ${detail}`,
-    `├▶ fix: ${fix}`,
-    `╰▶ see: ${DOCS}#pacca_usage`,
-    "",
-  ].join("\n"),
+  stderr: problemText("PACCA_USAGE", detail, fix),
   stdout: "",
 });
 
@@ -21,9 +27,6 @@ describe("usage errors", () => {
   it.each([
     { args: ["--bogus"], detail: "unknown option '--bogus'" },
     { args: ["-V"], detail: "unknown option '-V'" },
-    { args: ["bogus"], detail: "unknown command 'bogus'" },
-    { args: ["-q", "bogus", "status"], detail: "unknown command 'bogus'" },
-    { args: ["help", "bogus"], detail: "unknown command 'bogus'" },
     {
       args: ["-C"],
       detail: "option '-C, --workspace <dir>' argument missing",
@@ -86,6 +89,77 @@ describe("usage errors", () => {
       );
     }
   );
+
+  it.each([
+    {
+      args: ["statsu"],
+      fix: "did you mean 'status'? `pacca --help` lists every command",
+    },
+    {
+      args: ["-q", "statsu", "status"],
+      fix: "did you mean 'status'? `pacca --help` lists every command",
+    },
+    {
+      args: ["help", "statsu"],
+      fix: "did you mean 'status'? `pacca --help` lists every command",
+    },
+    { args: ["xyzzy"], fix: "`pacca --help` lists every command" },
+  ])(
+    "pacca $args exits 2 and suggests the closest command",
+    ({ args, fix }) => {
+      const typed = args.find((arg) => arg !== "-q" && arg !== "help");
+
+      expect(pacca(args)).toStrictEqual({
+        status: 2,
+        stderr: problemText(
+          "PACCA_UNKNOWN_COMMAND",
+          `unknown command '${String(typed)}'`,
+          fix
+        ),
+        stdout: "",
+      });
+    }
+  );
+
+  it.each([
+    {
+      fix: `did you mean 'cortex-api'? The ${REPO_LIST}`,
+      typed: "cortx-api",
+    },
+    {
+      fix: `did you mean 'pacca-synapse-ui'? The ${REPO_LIST}`,
+      typed: "pacca-synapse-uii",
+    },
+    { fix: `the ${REPO_LIST}`, typed: "xyzzy" },
+  ])(
+    "pacca status $typed exits 2, suggests the closest repository, and lists them all",
+    ({ fix, typed }) => {
+      expect(pacca(["status", typed])).toStrictEqual({
+        status: 2,
+        stderr: problemText(
+          "PACCA_UNKNOWN_REPO",
+          `unknown repository '${typed}'`,
+          fix
+        ),
+        stdout: "",
+      });
+    }
+  );
+
+  it("names every unknown repository in one run", () => {
+    const { status, stderr } = pacca(["status", "cortx-api", "xyzzy"]);
+
+    expect({
+      status,
+      whys: stderr.split("\n").filter((line) => line.startsWith("[")),
+    }).toStrictEqual({
+      status: 2,
+      whys: [
+        "[PACCA_UNKNOWN_REPO] unknown repository 'cortx-api'",
+        "[PACCA_UNKNOWN_REPO] unknown repository 'xyzzy'",
+      ],
+    });
+  });
 
   it("no command prints the help on stderr and exits 2", () => {
     const help = pacca(["--help"]);

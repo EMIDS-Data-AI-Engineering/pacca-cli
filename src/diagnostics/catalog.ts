@@ -6,6 +6,16 @@ import type {
   ProblemCode,
   ProblemFields,
 } from "../domain/problems.ts";
+import { REPOS, shortName } from "../domain/repos.ts";
+
+const LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
+const REPO_LIST = LIST.format(REPOS.map((name) => shortName(name)));
+
+const didYouMean = (closest: string | null, rest: string) =>
+  closest === null
+    ? rest
+    : `did you mean '${closest}'? ${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
 
 type Text<Code extends ProblemCode> = (fields: ProblemFields[Code]) => string;
 
@@ -27,6 +37,29 @@ export const ENTRIES: Entries = {
     },
     fix: () => "report it as a bug in pacca, with all of this output",
     why: () => "pacca stopped on an error it did not expect",
+  },
+  PACCA_UNKNOWN_COMMAND: {
+    example: {
+      closest: "status",
+      code: "PACCA_UNKNOWN_COMMAND",
+      name: "statsu",
+    },
+    fix: ({ closest }) =>
+      didYouMean(closest, "`pacca --help` lists every command"),
+    why: ({ name }) => `unknown command '${name}'`,
+  },
+  PACCA_UNKNOWN_REPO: {
+    example: {
+      closest: "cortex-api",
+      code: "PACCA_UNKNOWN_REPO",
+      name: "cortx-api",
+    },
+    fix: ({ closest }) =>
+      didYouMean(
+        closest,
+        `the repositories are ${REPO_LIST}, each with or without 'pacca-'`
+      ),
+    why: ({ name }) => `unknown repository '${name}'`,
   },
   PACCA_USAGE: {
     example: {

@@ -4,6 +4,7 @@ import type {
 } from "@commander-js/extra-typings";
 
 import type { Problem } from "../domain/problems.ts";
+import { unknownCommand } from "./commands.ts";
 
 const ARGUMENT_LIST = new Intl.ListFormat("en", { type: "conjunction" });
 
@@ -20,16 +21,19 @@ export const usageProblem = (
   error: CommanderError,
   program: Pick<CommandUnknownOpts, "args" | "commands" | "registeredArguments">
 ) => {
+  const [typed = ""] = program.args;
+
+  if (error.code === "commander.unknownCommand") {
+    return unknownCommand(typed);
+  }
+
   const command = program.commands.find(
-    (subcommand) => subcommand.name() === program.args[0]
+    (subcommand) => subcommand.name() === typed
   );
 
   return {
     code: "PACCA_USAGE",
-    command:
-      error.code === "commander.unknownCommand"
-        ? null
-        : (command?.name() ?? null),
+    command: command?.name() ?? null,
     detail:
       error.code === "commander.excessArguments"
         ? unexpectedArguments(command ?? program)

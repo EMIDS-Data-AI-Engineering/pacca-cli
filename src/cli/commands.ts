@@ -2,6 +2,10 @@ import { CommanderError, Option } from "@commander-js/extra-typings";
 import type { Command, OptionValues } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
+import { PaccaError } from "../domain/problems.ts";
+import type { Problem } from "../domain/problems.ts";
+import { parseRepoNames } from "../domain/repos.ts";
+import { closest } from "../utils/closest.ts";
 import { commandEpilogue } from "./help.ts";
 
 const HEADINGS = {
@@ -123,6 +127,13 @@ export const COMMANDS = {
 
 export type CommandName = keyof typeof COMMANDS;
 
+export const unknownCommand = (name: string) =>
+  ({
+    closest: closest(name, Object.keys(COMMANDS)),
+    code: "PACCA_UNKNOWN_COMMAND",
+    name,
+  }) satisfies Problem;
+
 export interface Globals {
   readonly json: boolean;
   readonly quiet: boolean;
@@ -172,6 +183,19 @@ const globalsOf = ({ json, quiet, workspace }: GlobalValues) =>
     workspace: workspace ?? null,
   }) satisfies Globals;
 
+const requireRepoNames = (typed: readonly string[]) => {
+  const {
+    names,
+    problems: [first, ...rest],
+  } = parseRepoNames(typed);
+
+  if (first !== undefined) {
+    throw new PaccaError([first, ...rest]);
+  }
+
+  return names;
+};
+
 const collect = (value: string, previous?: readonly string[]) => [
   ...(previous ?? []),
   value,
@@ -204,7 +228,10 @@ export const addCommands = (
     )
   );
 
-  status.action(runs("status", status));
+  status.action(async (repos) => {
+    requireRepoNames(repos);
+    await runs("status", status)();
+  });
 
   const ps = withGlobalOptions(entry("ps"));
   ps.action(runs("ps", ps));
@@ -264,7 +291,10 @@ export const addCommands = (
       .option(JOBS, "how many repositories to fetch at once (default 8)")
   );
 
-  sync.action(runs("sync", sync));
+  sync.action(async (repos) => {
+    requireRepoNames(repos);
+    await runs("sync", sync)();
+  });
 
   const link = withGlobalOptions(
     entry("link")
@@ -272,7 +302,10 @@ export const addCommands = (
       .argument("<branch>", "the branch whose checkout the link points at")
   );
 
-  link.action(runs("link", link));
+  link.action(async (repo) => {
+    requireRepoNames([repo]);
+    await runs("link", link)();
+  });
 
   const install = withGlobalOptions(
     entry("install")
@@ -289,7 +322,10 @@ export const addCommands = (
       .option("--remove", "take away what install made")
   );
 
-  install.action(runs("install", install));
+  install.action(async (repos) => {
+    requireRepoNames(repos);
+    await runs("install", install)();
+  });
 
   const migrate = withGlobalOptions(entry("migrate"));
   migrate.action(runs("migrate", migrate));
@@ -346,9 +382,7 @@ export const addCommands = (
     );
 
     if (found === undefined) {
-      program.error(`unknown command '${name}'`, {
-        code: "commander.unknownCommand",
-      });
+      throw new PaccaError([unknownCommand(name)]);
     }
 
     found.outputHelp();

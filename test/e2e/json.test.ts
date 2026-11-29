@@ -5,28 +5,24 @@ import { pacca } from "./pacca.ts";
 
 const TOP_LEVEL_FIX = "run `pacca --help` to see the commands and options";
 
-const usageEnvelope = (name: string | null, message: string, fix: string) =>
+const usageEnvelope = (
+  name: string | null,
+  message: string,
+  fix: string,
+  code = "PACCA_USAGE"
+) =>
   `${JSON.stringify({
     schemaVersion: 1,
     command: name,
     ok: false,
-    errors: [{ code: "PACCA_USAGE", message, fix }],
+    errors: [{ code, message, fix }],
   })}\n`;
+
+const UNKNOWN_COMMAND_FIX =
+  "did you mean 'status'? `pacca --help` lists every command";
 
 describe("--json", () => {
   it.each([
-    {
-      args: ["--json", "bogus"],
-      command: "bogus",
-      fix: TOP_LEVEL_FIX,
-      message: "unknown command 'bogus'",
-    },
-    {
-      args: ["bogus", "--json"],
-      command: "bogus",
-      fix: TOP_LEVEL_FIX,
-      message: "unknown command 'bogus'",
-    },
     {
       args: ["--json", "--bogus"],
       command: null,
@@ -70,6 +66,47 @@ describe("--json", () => {
       expect(stderr).toContain(`[PACCA_USAGE] ${message}\n`);
     }
   );
+
+  it.each([
+    { args: ["--json", "statsu"] },
+    { args: ["statsu", "--json"] },
+    { args: ["--json", "help", "statsu"] },
+  ])("pacca $args answers an unknown command with one envelope", ({ args }) => {
+    expect(pacca(args).stdout).toBe(
+      usageEnvelope(
+        args.includes("help") ? "help" : "statsu",
+        "unknown command 'statsu'",
+        UNKNOWN_COMMAND_FIX,
+        "PACCA_UNKNOWN_COMMAND"
+      )
+    );
+  });
+
+  it("answers every unknown repository in one envelope", () => {
+    const { status, stdout } = pacca([
+      "--json",
+      "status",
+      "cortx-api",
+      "xyzzy",
+    ]);
+
+    const envelope: unknown = JSON.parse(stdout);
+
+    expect({ envelope, status }).toMatchObject({
+      envelope: {
+        command: "status",
+        errors: [
+          {
+            code: "PACCA_UNKNOWN_REPO",
+            message: "unknown repository 'cortx-api'",
+          },
+          { code: "PACCA_UNKNOWN_REPO", message: "unknown repository 'xyzzy'" },
+        ],
+        ok: false,
+      },
+      status: 2,
+    });
+  });
 
   it("answers no command with an envelope on stdout and the help on stderr", () => {
     expect(pacca(["--json"])).toStrictEqual({

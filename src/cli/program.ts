@@ -8,8 +8,8 @@ import { createCatalog } from "../diagnostics/catalog.ts";
 import { describeProblem, envelopeError } from "../diagnostics/report.ts";
 import { failed, renderEnvelope, succeeded } from "../domain/envelope.ts";
 import { EXIT_STATUS_BY_STOP } from "../domain/exit.ts";
-import { EXIT_STATUS_BY_CODE } from "../domain/problems.ts";
-import type { Problem } from "../domain/problems.ts";
+import { exitStatusOf, PaccaError } from "../domain/problems.ts";
+import type { Problems } from "../domain/problems.ts";
 import {
   addCommands,
   VERSION_REQUESTED,
@@ -94,28 +94,35 @@ export const runCli = async (
     notBuilt
   );
 
-  const answer = (problem: Problem) => {
+  const answer = ([first, ...rest]: Problems) => {
     if (json) {
       host.stdout.write(
-        renderEnvelope(failed(command, [envelopeError(problem)]))
+        renderEnvelope(
+          failed(command, [envelopeError(first), ...rest.map(envelopeError)])
+        )
       );
     }
 
-    host.setExitStatus(EXIT_STATUS_BY_CODE[problem.code]);
+    host.setExitStatus(exitStatusOf([first, ...rest]));
   };
 
-  const fail = (problem: Problem) => {
-    answer(problem);
-    host.stderr.write(
-      `${describeProblem(catalog, problem, streamStyles(host.env, host.stderr))}\n`
-    );
+  const fail = (problems: Problems) => {
+    answer(problems);
+
+    for (const problem of problems) {
+      host.stderr.write(
+        `${describeProblem(catalog, problem, streamStyles(host.env, host.stderr))}\n`
+      );
+    }
   };
 
   try {
     await program.parseAsync(host.args, { from: "user" });
   } catch (error) {
-    if (!(error instanceof CommanderError)) {
-      fail({ cause: error, code: "PACCA_UNEXPECTED" });
+    if (error instanceof PaccaError) {
+      fail(error.problems);
+    } else if (!(error instanceof CommanderError)) {
+      fail([{ cause: error, code: "PACCA_UNEXPECTED" }]);
     } else if (error.code === VERSION_REQUESTED) {
       host.stdout.write(
         json
@@ -126,9 +133,9 @@ export const runCli = async (
     } else if (error.exitCode === 0) {
       host.setExitStatus(0);
     } else if (error.code === "commander.help") {
-      answer(NO_COMMAND);
+      answer([NO_COMMAND]);
     } else {
-      fail(usageProblem(error, program));
+      fail([usageProblem(error, program)]);
     }
   }
 };

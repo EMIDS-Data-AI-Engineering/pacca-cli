@@ -16,6 +16,30 @@ Example:
 ╰▶ fix: report it as a bug in pacca, with all of this output
 ```
 
+## PACCA_UNKNOWN_COMMAND
+
+- Why: unknown command 'statsu'
+- Fix: did you mean 'status'? `pacca --help` lists every command
+
+Example:
+
+```text
+[PACCA_UNKNOWN_COMMAND] unknown command 'statsu'
+╰▶ fix: did you mean 'status'? `pacca --help` lists every command
+```
+
+## PACCA_UNKNOWN_REPO
+
+- Why: unknown repository 'cortx-api'
+- Fix: did you mean 'cortex-api'? The repositories are control-plane, infrastructure, cortex-api, cortex-ui, synapse-api, synapse-ui, connector-work-items, connector-code, connector-notifications, connector-inference, requirements, container-orchestrator, and agent-runner, each with or without 'pacca-'
+
+Example:
+
+```text
+[PACCA_UNKNOWN_REPO] unknown repository 'cortx-api'
+╰▶ fix: did you mean 'cortex-api'? The repositories are control-plane, infrastructure, cortex-api, cortex-ui, synapse-api, synapse-ui, connector-work-items, connector-code, connector-notifications, connector-inference, requirements, container-orchestrator, and agent-runner, each with or without 'pacca-'
+```
+
 ## PACCA_USAGE
 
 - Why: unknown option '--colour'
