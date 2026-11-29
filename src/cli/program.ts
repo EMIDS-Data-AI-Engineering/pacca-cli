@@ -21,11 +21,9 @@ import {
   withGlobalOptions,
 } from "./commands.ts";
 import type { Invocation, Run } from "./commands.ts";
-import { styleTitle, TOP_LEVEL_EPILOGUE } from "./help.ts";
+import { HELP_WIDTH, styleTitle, TOP_LEVEL_EPILOGUE } from "./help.ts";
 import { scanArgs } from "./scan.ts";
 import { NO_COMMAND, usageProblem } from "./usage-error.ts";
-
-const HELP_WIDTH = 80;
 
 type Writer = Pick<NodeJS.WritableStream, "write">;
 

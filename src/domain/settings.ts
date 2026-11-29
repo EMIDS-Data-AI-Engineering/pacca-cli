@@ -8,6 +8,41 @@ import type { RepoName } from "./repos.ts";
 
 export type Env = Readonly<Record<string, string | undefined>>;
 
+export const DEFAULT_JOBS = { fetch: 8, install: 3 } as const;
+
+export const VARIABLES = {
+  PACCA_WORKSPACE: { default: "none", meaning: "the workspace, after -C" },
+  PACCA_BRANCH: { default: "dev", meaning: "the branch to run" },
+  PACCA_FALLBACK_BRANCH: {
+    default: "main",
+    meaning: "the branch to use where origin has no PACCA_BRANCH",
+  },
+  PACCA_USE: {
+    default: "none",
+    meaning:
+      "'repo=branch ...', the same as one --use per pair. A --use for the same repository wins.",
+  },
+  PACCA_GITHUB_ORG: {
+    default: "EMIDS-Data-AI-Engineering",
+    meaning: "the GitHub organisation to clone from",
+  },
+  PACCA_SKIP_RUNNER_IMAGE: {
+    default: "0",
+    meaning: "1 skips the runner image. Only 0 and 1 are valid.",
+  },
+  PACCA_JOBS: {
+    default: `${DEFAULT_JOBS.fetch} to fetch, ${DEFAULT_JOBS.install} to install`,
+    meaning:
+      "how many repositories to fetch, or installs to run, at once: 1 to 32. --jobs wins.",
+  },
+  COMPOSE_PROJECT_NAME: {
+    default: "pacca-control-plane",
+    meaning: "the compose project",
+  },
+} as const;
+
+type VariableName = keyof typeof VARIABLES;
+
 export interface SettingFlags {
   readonly branch: string | null;
   readonly fallback: string | null;
@@ -115,7 +150,7 @@ export const readSettings = (
   env: Env,
   saved: SavedSettings
 ) => {
-  const variable = (name: string) => {
+  const variable = (name: VariableName) => {
     const value = env[name];
 
     return value === undefined || value === ""
@@ -127,7 +162,7 @@ export const readSettings = (
     BranchSchema,
     { kind: "branch" },
     [...flag("--branch", flags.branch), ...variable("PACCA_BRANCH")],
-    saved.branch ?? BranchSchema.parse("dev")
+    saved.branch ?? BranchSchema.parse(VARIABLES.PACCA_BRANCH.default)
   );
 
   const fallback = readValue(
@@ -137,21 +172,22 @@ export const readSettings = (
       ...flag("--fallback", flags.fallback),
       ...variable("PACCA_FALLBACK_BRANCH"),
     ],
-    saved.fallback ?? BranchSchema.parse("main")
+    saved.fallback ??
+      BranchSchema.parse(VARIABLES.PACCA_FALLBACK_BRANCH.default)
   );
 
   const githubOrg = readValue(
     GithubOrgSchema,
     { kind: "github-org" },
     variable("PACCA_GITHUB_ORG"),
-    "EMIDS-Data-AI-Engineering"
+    GithubOrgSchema.parse(VARIABLES.PACCA_GITHUB_ORG.default)
   );
 
   const skipRunnerImage = readValue(
     ZeroOrOneSchema,
     { kind: "zero-or-one" },
     variable("PACCA_SKIP_RUNNER_IMAGE"),
-    false
+    ZeroOrOneSchema.parse(VARIABLES.PACCA_SKIP_RUNNER_IMAGE.default)
   );
 
   const jobs = readValue<number | null>(
@@ -165,7 +201,7 @@ export const readSettings = (
     ComposeProjectSchema,
     { kind: "compose-project" },
     variable("COMPOSE_PROJECT_NAME"),
-    "pacca-control-plane"
+    ComposeProjectSchema.parse(VARIABLES.COMPOSE_PROJECT_NAME.default)
   );
 
   const use = readUse([

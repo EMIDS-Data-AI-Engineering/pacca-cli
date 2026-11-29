@@ -57,6 +57,67 @@ describe("the top-level help", () => {
     ).toStrictEqual(commands);
   });
 
+  it("lists every repository by its full and short name", () => {
+    expect(
+      section(
+        topLevelHelp(),
+        "Repositories, each by its full or short name:"
+      )?.map((line) => line.trim().split(/\s+/u))
+    ).toStrictEqual(
+      [
+        "control-plane",
+        "infrastructure",
+        "cortex-api",
+        "cortex-ui",
+        "synapse-api",
+        "synapse-ui",
+        "connector-work-items",
+        "connector-code",
+        "connector-notifications",
+        "connector-inference",
+        "requirements",
+        "container-orchestrator",
+        "agent-runner",
+      ].map((name) => [`pacca-${name}`, name])
+    );
+  });
+
+  it("lists every variable with its default", () => {
+    const lines = section(topLevelHelp(), "Variables:") ?? [];
+
+    expect({
+      defaults: lines.flatMap((line) =>
+        line.trim().startsWith("default: ")
+          ? [line.trim().slice("default: ".length)]
+          : []
+      ),
+      names: lines.flatMap((line) =>
+        /^ {2}\S/u.test(line) ? line.trim().split(" ", 1) : []
+      ),
+    }).toStrictEqual({
+      defaults: [
+        "none",
+        "dev",
+        "main",
+        "none",
+        "EMIDS-Data-AI-Engineering",
+        "0",
+        "8 to fetch, 3 to install",
+        "pacca-control-plane",
+      ],
+      names: [
+        "PACCA_WORKSPACE",
+        "PACCA_BRANCH",
+        "PACCA_FALLBACK_BRANCH",
+        "PACCA_USE",
+        "PACCA_GITHUB_ORG",
+        "PACCA_SKIP_RUNNER_IMAGE",
+        "PACCA_JOBS",
+        "COMPOSE_PROJECT_NAME",
+      ],
+    });
+  });
+
   it("lists every exit status", () => {
     expect(
       section(topLevelHelp(), "Exit statuses:")?.map(
