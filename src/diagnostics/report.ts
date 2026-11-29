@@ -1,8 +1,10 @@
 import { inspect } from "node:util";
 
-import { formatDiagnostic } from "nostics";
+import { ansiFormatter } from "nostics/formatters/ansi";
 
 import type { Problem } from "../domain/problems.ts";
+import { unstyled } from "../domain/styles.ts";
+import type { Styles } from "../domain/styles.ts";
 import { toDiagnostic } from "./catalog.ts";
 import type { createCatalog } from "./catalog.ts";
 
@@ -30,14 +32,23 @@ const describeCause = (cause: unknown, showStack: boolean) => {
   return `${cause.name}: ${cause.message}`;
 };
 
+export const renderDiagnostic = (
+  diagnostic: ReturnType<typeof toDiagnostic>,
+  { bold, dim, red, yellow }: Styles
+) =>
+  ansiFormatter({ cyan: unstyled, gray: unstyled, bold, dim, red, yellow })(
+    diagnostic
+  );
+
 export const describeProblem = (
   catalog: ReturnType<typeof createCatalog>,
-  problem: Problem
+  problem: Problem,
+  styles: Styles
 ) => {
   const showStack = problem.code === "PACCA_UNEXPECTED";
 
   return [
-    formatDiagnostic(toDiagnostic(catalog, problem)),
+    renderDiagnostic(toDiagnostic(catalog, problem), styles),
     ...causeChain(problem.cause).map(
       (cause) => `caused by: ${describeCause(cause, showStack)}`
     ),

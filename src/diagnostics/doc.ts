@@ -1,6 +1,6 @@
-import { formatDiagnostic } from "nostics";
-
+import { plainStyles } from "../domain/styles.ts";
 import { createCatalog, ENTRIES, toDiagnostic } from "./catalog.ts";
+import { renderDiagnostic } from "./report.ts";
 
 const section = (diagnostic: ReturnType<typeof toDiagnostic>) => [
   `## ${diagnostic.code}`,
@@ -11,7 +11,7 @@ const section = (diagnostic: ReturnType<typeof toDiagnostic>) => [
   "Example:",
   "",
   "```text",
-  formatDiagnostic(diagnostic),
+  renderDiagnostic(diagnostic, plainStyles),
   "```",
 ];
 

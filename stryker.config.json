@@ -4,5 +4,10 @@
     "./node_modules/@stryker-mutator/vitest-runner/dist/src/index.js"
   ],
   "testRunner": "vitest",
-  "mutate": ["src/domain/**/*.ts", "src/utils/**/*.ts", "!src/**/*.test.ts"]
+  "mutate": [
+    "src/domain/**/*.ts",
+    "src/utils/**/*.ts",
+    "src/adapters/terminal.ts",
+    "!src/**/*.test.ts"
+  ]
 }

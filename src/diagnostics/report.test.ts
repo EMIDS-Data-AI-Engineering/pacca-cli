@@ -1,12 +1,30 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { plainStyles } from "../domain/styles.ts";
+import type { Styles } from "../domain/styles.ts";
 import { createCatalog } from "./catalog.ts";
 import { describeProblem } from "./report.ts";
 
 const DOCS = new URL("file:///pacca/docs/diagnostics.md");
 
-const unexpected = (cause: unknown) =>
-  describeProblem(createCatalog(DOCS), { cause, code: "PACCA_UNEXPECTED" });
+const unexpected = (cause: unknown, styles: Styles = plainStyles) =>
+  describeProblem(
+    createCatalog(DOCS),
+    { cause, code: "PACCA_UNEXPECTED" },
+    styles
+  );
+
+const tag = (name: string) => (text: string) => `<${name}>${text}</${name}>`;
+
+const TAGGED: Styles = {
+  bold: tag("bold"),
+  dim: tag("dim"),
+  green: tag("green"),
+  magenta: tag("magenta"),
+  red: tag("red"),
+  teal: tag("teal"),
+  yellow: tag("yellow"),
+};
 
 const causeLines = (text: string) =>
   text.split("\n").filter((line) => line.startsWith("caused by: "));
@@ -24,6 +42,12 @@ describe(describeProblem, () => {
       header: true,
       see: "╰▶ see: file:///pacca/docs/diagnostics.md#pacca_unexpected",
     });
+  });
+
+  it("prints the code in red when its stream has colour", () => {
+    expect(unexpected(new Error("boom"), TAGGED)).toContain(
+      "<red>[PACCA_UNEXPECTED]</red>"
+    );
   });
 
   it("follows the cause chain, outermost first", () => {

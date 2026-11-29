@@ -3,6 +3,7 @@ import { Command, CommanderError } from "@commander-js/extra-typings";
 import pkg from "../../package.json" with { type: "json" };
 import type { Host } from "../adapters/host.ts";
 import { onStdoutClosed } from "../adapters/output.ts";
+import { streamStyles } from "../adapters/terminal.ts";
 import { createCatalog } from "../diagnostics/catalog.ts";
 import { describeProblem } from "../diagnostics/report.ts";
 import { EXIT_STATUS_BY_STOP } from "../domain/exit.ts";
@@ -28,7 +29,7 @@ const createProgram = ({ stderr, stdout }: Pick<Host, "stderr" | "stdout">) =>
     });
 
 export const runCli = async (
-  host: Pick<Host, "args" | "setExitStatus" | "stderr" | "stdout">,
+  host: Pick<Host, "args" | "env" | "setExitStatus" | "stderr" | "stdout">,
   docsFile: URL
 ) => {
   onStdoutClosed(host.stdout, () => {
@@ -46,7 +47,9 @@ export const runCli = async (
 
     const problem = { cause: error, code: "PACCA_UNEXPECTED" } as const;
 
-    host.stderr.write(`${describeProblem(createCatalog(docsFile), problem)}\n`);
+    host.stderr.write(
+      `${describeProblem(createCatalog(docsFile), problem, streamStyles(host.env, host.stderr))}\n`
+    );
     host.setExitStatus(EXIT_STATUS_BY_CODE[problem.code]);
   }
 };
