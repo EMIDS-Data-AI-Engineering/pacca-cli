@@ -4,6 +4,18 @@
 
 Each section is one code that pacca prints when a run ends with an error. pacca links each error to its section.
 
+## PACCA_INVALID_CONFIG
+
+- Why: config file '/home/you/.config/pacca/config.json' has branch "feature/", which is not a valid branch name
+- Fix: fix it, or delete it and run `pacca setup` again
+
+Example:
+
+```text
+[PACCA_INVALID_CONFIG] config file '/home/you/.config/pacca/config.json' has branch "feature/", which is not a valid branch name
+╰▶ fix: fix it, or delete it and run `pacca setup` again
+```
+
 ## PACCA_INVALID_SETTING
 
 - Why: variable PACCA_JOBS '0' is not a whole number from 1 to 32

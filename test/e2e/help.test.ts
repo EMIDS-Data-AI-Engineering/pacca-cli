@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { pacca } from "./pacca.ts";
+import { pacca } from "../support/helpers.ts";
 
 const COMMANDS = [
   "status",
@@ -38,9 +38,9 @@ const section = (help: string, heading: string) =>
     ?.split("\n")
     .slice(1);
 
-describe("the top-level help", () => {
-  const help = pacca(["--help"]).stdout;
+const topLevelHelp = () => pacca(["--help"]).stdout;
 
+describe("the top-level help", () => {
   it.each([
     {
       commands: ["status", "ps", "logs", "doctor"],
@@ -53,18 +53,22 @@ describe("the top-level help", () => {
     { commands: ["compose"], heading: "Raw compose:" },
   ])("lists $heading $commands", ({ commands, heading }) => {
     expect(
-      section(help, heading)?.map((line) => line.trim().split(" ")[0])
+      section(topLevelHelp(), heading)?.map((line) => line.trim().split(" ")[0])
     ).toStrictEqual(commands);
   });
 
   it("lists every exit status", () => {
     expect(
-      section(help, "Exit statuses:")?.map((line) => line.trim().split(" ")[0])
+      section(topLevelHelp(), "Exit statuses:")?.map(
+        (line) => line.trim().split(" ")[0]
+      )
     ).toStrictEqual(["0", "1", "2", "75", "130", "141", "143"]);
   });
 
   it("says that --json exists and that the README shows each result", () => {
-    expect(section(help, "JSON:")?.join(" ")).toMatch(/--json.*README\.md/u);
+    expect(section(topLevelHelp(), "JSON:")?.join(" ")).toMatch(
+      /--json.*README\.md/u
+    );
   });
 });
 
@@ -81,7 +85,7 @@ describe("help", () => {
   it.each([[], ...COMMANDS.map((command) => [command])])(
     "pacca %s --help makes its headings bold and colours nothing else",
     (...command) => {
-      const { stdout } = pacca([...command, "--help"], COLOUR);
+      const { stdout } = pacca([...command, "--help"], { env: COLOUR });
 
       const headings = boldParts(stdout);
 
@@ -157,7 +161,7 @@ describe("help", () => {
   });
 
   it("is bold on stderr where only stderr has colour", () => {
-    expect(pacca([], COLOUR).stderr.split("\n", 1)[0]).toBe(
+    expect(pacca([], { env: COLOUR }).stderr.split("\n", 1)[0]).toBe(
       `${BOLD_ON}Usage:${BOLD_OFF} pacca [options] [command]`
     );
   });

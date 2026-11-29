@@ -10,7 +10,31 @@ export type SettingReason =
   | { readonly closest: string | null; readonly kind: "repo" }
   | { readonly kind: "zero-or-one" };
 
+interface ConfigReasonFields {
+  readonly "bad-value": {
+    readonly expected: "absolute-path" | "branch";
+    readonly json: string;
+    readonly key: string;
+  };
+  readonly "not-json": NoFields;
+  readonly "not-object": { readonly json: string };
+  readonly unreadable: NoFields;
+  readonly "unknown-key": { readonly json: string; readonly key: string };
+}
+
+type NoFields = object;
+
+export type ConfigReasonKind = keyof ConfigReasonFields;
+
+export type ConfigReason<Kind extends ConfigReasonKind = ConfigReasonKind> = {
+  readonly [K in Kind]: { readonly kind: K } & ConfigReasonFields[K];
+}[Kind];
+
 export interface ProblemFields {
+  readonly PACCA_INVALID_CONFIG: {
+    readonly file: string;
+    readonly reason: ConfigReason;
+  };
   readonly PACCA_INVALID_SETTING: {
     readonly from: "flag" | "variable";
     readonly name: string;
@@ -42,6 +66,7 @@ export type Problem<Code extends ProblemCode = ProblemCode> = {
 }[Code];
 
 export const EXIT_STATUS_BY_CODE = {
+  PACCA_INVALID_CONFIG: 2,
   PACCA_INVALID_SETTING: 2,
   PACCA_UNEXPECTED: 1,
   PACCA_UNKNOWN_COMMAND: 2,

@@ -2,6 +2,8 @@ import { defineDiagnostics } from "nostics";
 import type { Diagnostic } from "nostics";
 
 import type {
+  ConfigReason,
+  ConfigReasonKind,
   Problem,
   ProblemCode,
   ProblemFields,
@@ -30,6 +32,28 @@ const EXPECTED = {
   "zero-or-one": "'0' or '1'",
 } as const satisfies Record<Exclude<SettingReason["kind"], "repo">, string>;
 
+const EXPECTED_IN_CONFIG = {
+  "absolute-path": "an absolute path",
+  branch: "a valid branch name",
+} as const satisfies Record<ConfigReason<"bad-value">["expected"], string>;
+
+type ConfigWhy = {
+  readonly [Kind in ConfigReasonKind]: (reason: ConfigReason<Kind>) => string;
+};
+
+const CONFIG_WHY: ConfigWhy = {
+  "bad-value": ({ expected, json, key }) =>
+    `has ${key} ${json}, which is not ${EXPECTED_IN_CONFIG[expected]}`,
+  "not-json": () => "is not JSON",
+  "not-object": ({ json }) => `holds ${json}, not an object`,
+  unreadable: () => "cannot be read",
+  "unknown-key": ({ json, key }) =>
+    `has an unknown key '${key}', set to ${json}`,
+};
+
+const configWhy = <Kind extends ConfigReasonKind>(reason: ConfigReason<Kind>) =>
+  CONFIG_WHY[reason.kind](reason);
+
 const didYouMean = (closest: string | null, rest: string) =>
   closest === null
     ? rest
@@ -46,6 +70,20 @@ interface Entry<Code extends ProblemCode> {
 type Entries = { readonly [Code in ProblemCode]: Entry<Code> };
 
 export const ENTRIES: Entries = {
+  PACCA_INVALID_CONFIG: {
+    example: {
+      code: "PACCA_INVALID_CONFIG",
+      file: "/home/you/.config/pacca/config.json",
+      reason: {
+        expected: "branch",
+        json: '"feature/"',
+        key: "branch",
+        kind: "bad-value",
+      },
+    },
+    fix: () => "fix it, or delete it and run `pacca setup` again",
+    why: ({ file, reason }) => `config file '${file}' ${configWhy(reason)}`,
+  },
   PACCA_INVALID_SETTING: {
     example: {
       code: "PACCA_INVALID_SETTING",

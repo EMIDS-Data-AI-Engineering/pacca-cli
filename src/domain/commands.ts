@@ -1,3 +1,5 @@
+import type { ProblemCode } from "./problems.ts";
+
 export const COMMAND_NAMES = [
   "status",
   "ps",
@@ -18,12 +20,17 @@ export type CommandName = (typeof COMMAND_NAMES)[number];
 export type Variant = CommandName | "setup --remove" | "up --sync";
 
 interface Needs {
-  readonly runsWithInvalidSettings: boolean;
+  readonly runsDespite: readonly Extract<
+    ProblemCode,
+    "PACCA_INVALID_CONFIG" | "PACCA_INVALID_SETTING"
+  >[];
 }
 
-const STOPS: Needs = { runsWithInvalidSettings: false };
+const STOPS: Needs = { runsDespite: [] };
 
-const RUNS: Needs = { runsWithInvalidSettings: true };
+const RUNS: Needs = {
+  runsDespite: ["PACCA_INVALID_CONFIG", "PACCA_INVALID_SETTING"],
+};
 
 export const NEEDS = {
   compose: STOPS,
@@ -34,7 +41,7 @@ export const NEEDS = {
   logs: STOPS,
   migrate: STOPS,
   ps: STOPS,
-  setup: STOPS,
+  setup: { runsDespite: ["PACCA_INVALID_CONFIG"] },
   "setup --remove": RUNS,
   status: STOPS,
   sync: STOPS,

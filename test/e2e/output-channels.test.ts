@@ -4,9 +4,12 @@ import { text } from "node:stream/consumers";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { MAIN, processOptions } from "../support/helpers.ts";
+
 describe("output channels", () => {
   it("exits 141 and prints nothing when stdout's reader goes away", async () => {
-    const child = spawn(process.execPath, ["src/main.ts", "--version"], {
+    const child = spawn(process.execPath, [MAIN, "--version"], {
+      ...processOptions({}),
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -24,7 +27,8 @@ describe("output channels", () => {
   });
 
   it("keeps going when stderr's reader goes away", async () => {
-    const child = spawn(process.execPath, ["src/main.ts", "--bogus"], {
+    const child = spawn(process.execPath, [MAIN, "--bogus"], {
+      ...processOptions({}),
       stdio: ["ignore", "ignore", "pipe"],
     });
 

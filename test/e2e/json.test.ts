@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import pkg from "../../package.json" with { type: "json" };
-import { pacca } from "./pacca.ts";
+import { pacca } from "../support/helpers.ts";
 
 const TOP_LEVEL_FIX = "run `pacca --help` to see the commands and options";
 

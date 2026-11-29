@@ -3,6 +3,7 @@ import { Command, CommanderError } from "@commander-js/extra-typings";
 import pkg from "../../package.json" with { type: "json" };
 import type { Host } from "../adapters/host.ts";
 import { watchPipes } from "../adapters/output.ts";
+import { readConfig } from "../adapters/saved.ts";
 import { hasColour, streamStyles } from "../adapters/terminal.ts";
 import { createCatalog } from "../diagnostics/catalog.ts";
 import { describeProblem, envelopeError } from "../diagnostics/report.ts";
@@ -10,10 +11,10 @@ import { NEEDS } from "../domain/commands.ts";
 import { failed, renderEnvelope, succeeded } from "../domain/envelope.ts";
 import { EXIT_STATUS_BY_STOP } from "../domain/exit.ts";
 import { exitStatusOf, PaccaError } from "../domain/problems.ts";
-import type { Problems } from "../domain/problems.ts";
+import type { Problem, Problems } from "../domain/problems.ts";
 import { parseRepoNames } from "../domain/repos.ts";
 import { readSettings } from "../domain/settings.ts";
-import type { Env } from "../domain/settings.ts";
+import type { Env, SavedSettings } from "../domain/settings.ts";
 import {
   addCommands,
   VERSION_REQUESTED,
@@ -71,14 +72,23 @@ export const createProgram = (
   return program;
 };
 
-export const prepare = ({ repos, settings, variant }: Invocation, env: Env) => {
+export const prepare = (
+  { repos, settings, variant }: Invocation,
+  env: Env,
+  config: {
+    readonly problems: readonly Problem[];
+    readonly saved: SavedSettings;
+  }
+) => {
   const named = parseRepoNames(repos);
-  const read = readSettings(settings, env);
+  const read = readSettings(settings, env, config.saved);
+  const { runsDespite } = NEEDS[variant];
 
   const [first, ...rest] = [
     ...named.problems,
-    ...(NEEDS[variant].runsWithInvalidSettings ? [] : read.problems),
-  ];
+    ...read.problems,
+    ...config.problems,
+  ].filter(({ code }) => !runsDespite.some((despite) => despite === code));
 
   if (first !== undefined) {
     throw new PaccaError([first, ...rest]);
@@ -87,8 +97,8 @@ export const prepare = ({ repos, settings, variant }: Invocation, env: Env) => {
   return { repos: named.names, settings: read.settings };
 };
 
-const notBuilt = (env: Env) => (invocation: Invocation) => {
-  prepare(invocation, env);
+const notBuilt = (env: Env) => async (invocation: Invocation) => {
+  prepare(invocation, env, await readConfig(env));
 
   throw new Error(`\`pacca ${invocation.command}\` is not built yet`);
 };

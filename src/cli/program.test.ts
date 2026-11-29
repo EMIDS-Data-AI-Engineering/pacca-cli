@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { BranchSchema } from "../domain/branch.ts";
 import type { CommandName } from "../domain/commands.ts";
 import { PaccaError } from "../domain/problems.ts";
+import type { Problem } from "../domain/problems.ts";
+import type { SavedSettings } from "../domain/settings.ts";
 import { COMMANDS } from "./commands.ts";
 import type { Invocation } from "./commands.ts";
 import { createProgram, prepare } from "./program.ts";
@@ -28,19 +31,39 @@ const runsOf = async (args: readonly string[]) => {
   return invocations.map(({ command, globals }) => ({ command, globals }));
 };
 
+const BROKEN_CONFIG = {
+  code: "PACCA_INVALID_CONFIG",
+  file: "/home/u/.config/pacca/config.json",
+  reason: { kind: "not-json" },
+} satisfies Problem;
+
 const problemsOf = async (
   args: readonly string[],
-  env: Readonly<Record<string, string>> = {}
+  env: Readonly<Record<string, string>> = {},
+  configProblems: readonly Problem[] = []
 ) => {
   const [invocation] = await invocationsOf(args);
 
   try {
-    prepare(invocation ?? expect.unreachable(), env);
+    prepare(invocation ?? expect.unreachable(), env, {
+      problems: configProblems,
+      saved: {},
+    });
   } catch (error) {
     return error instanceof PaccaError ? error.problems : [error];
   }
 
   return [];
+};
+
+const settingsOf = async (args: readonly string[], saved: SavedSettings) => {
+  const [invocation] = await invocationsOf(args);
+
+  return prepare(
+    invocation ?? expect.unreachable(),
+    {},
+    { problems: [], saved }
+  ).settings;
 };
 
 const ARGUMENTS: Readonly<Record<CommandName, readonly string[]>> = {
@@ -92,11 +115,15 @@ describe("preparing a run", () => {
 
   it("reports every bad argument, flag, and variable in one run", async () => {
     await expect(
-      problemsOf(["sync", "xyzzy", "--jobs", "0", "--use", "cortx-api=dev"], {
-        PACCA_BRANCH: "-x",
-        PACCA_JOBS: "33",
-        PACCA_SKIP_RUNNER_IMAGE: "yes",
-      })
+      problemsOf(
+        ["sync", "xyzzy", "--jobs", "0", "--use", "cortx-api=dev"],
+        {
+          PACCA_BRANCH: "-x",
+          PACCA_JOBS: "33",
+          PACCA_SKIP_RUNNER_IMAGE: "yes",
+        },
+        [BROKEN_CONFIG]
+      )
     ).resolves.toStrictEqual([
       { closest: null, code: "PACCA_UNKNOWN_REPO", name: "xyzzy" },
       {
@@ -134,17 +161,43 @@ describe("preparing a run", () => {
         reason: { kind: "jobs" },
         value: "33",
       },
+      BROKEN_CONFIG,
     ]);
   });
 
   it.each([{ args: ["doctor"] }, { args: ["setup", "--remove"] }])(
-    "pacca $args runs with an invalid setting",
+    "pacca $args runs with an invalid setting and an invalid config",
     async ({ args }) => {
       await expect(
-        problemsOf(args, { PACCA_JOBS: "0" })
+        problemsOf(args, { PACCA_JOBS: "0" }, [BROKEN_CONFIG])
       ).resolves.toStrictEqual([]);
     }
   );
+
+  it("pacca setup runs with an invalid config, which it replaces", async () => {
+    await expect(
+      problemsOf(["setup"], {}, [BROKEN_CONFIG])
+    ).resolves.toStrictEqual([]);
+  });
+
+  it.each([
+    { args: ["status"] },
+    { args: ["up"] },
+    { args: ["up", "--sync"] },
+    { args: ["compose", "ps"] },
+  ])("pacca $args stops on an invalid config", async ({ args }) => {
+    await expect(problemsOf(args, {}, [BROKEN_CONFIG])).resolves.toStrictEqual([
+      BROKEN_CONFIG,
+    ]);
+  });
+
+  it("takes the saved branch when no flag or variable gives one", async () => {
+    const settings = await settingsOf(["status"], {
+      branch: BranchSchema.parse("saved"),
+    });
+
+    expect(settings.branch).toBe("saved");
+  });
 
   it.each([
     { args: ["status"] },

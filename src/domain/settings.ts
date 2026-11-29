@@ -15,6 +15,11 @@ export interface SettingFlags {
   readonly use: readonly string[];
 }
 
+export interface SavedSettings {
+  readonly branch?: Branch | undefined;
+  readonly fallback?: Branch | undefined;
+}
+
 interface Given {
   readonly from: "flag" | "variable";
   readonly name: string;
@@ -105,7 +110,11 @@ const readUse = (given: readonly Given[]) => {
 const flag = (name: string, value: string | null) =>
   value === null ? [] : [{ from: "flag", name, value } as const];
 
-export const readSettings = (flags: SettingFlags, env: Env) => {
+export const readSettings = (
+  flags: SettingFlags,
+  env: Env,
+  saved: SavedSettings
+) => {
   const variable = (name: string) => {
     const value = env[name];
 
@@ -118,7 +127,7 @@ export const readSettings = (flags: SettingFlags, env: Env) => {
     BranchSchema,
     { kind: "branch" },
     [...flag("--branch", flags.branch), ...variable("PACCA_BRANCH")],
-    BranchSchema.parse("dev")
+    saved.branch ?? BranchSchema.parse("dev")
   );
 
   const fallback = readValue(
@@ -128,7 +137,7 @@ export const readSettings = (flags: SettingFlags, env: Env) => {
       ...flag("--fallback", flags.fallback),
       ...variable("PACCA_FALLBACK_BRANCH"),
     ],
-    BranchSchema.parse("main")
+    saved.fallback ?? BranchSchema.parse("main")
   );
 
   const githubOrg = readValue(

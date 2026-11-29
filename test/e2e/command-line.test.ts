@@ -1,21 +1,13 @@
+import { readdirSync } from "node:fs";
+
 import { describe, expect, it } from "vite-plus/test";
 
-import { pacca } from "./pacca.ts";
-
-const DOCS = new URL("../../docs/diagnostics.md", import.meta.url).href;
+import { makeSandbox, pacca, problemText } from "../support/helpers.ts";
 
 const TOP_LEVEL_FIX = "run `pacca --help` to see the commands and options";
 
 const REPO_LIST =
   "repositories are control-plane, infrastructure, cortex-api, cortex-ui, synapse-api, synapse-ui, connector-work-items, connector-code, connector-notifications, connector-inference, requirements, container-orchestrator, and agent-runner, each with or without 'pacca-'";
-
-const problemText = (code: string, why: string, fix: string) =>
-  [
-    `[${code}] ${why}`,
-    `├▶ fix: ${fix}`,
-    `╰▶ see: ${DOCS}#${code.toLowerCase()}`,
-    "",
-  ].join("\n");
 
 const usageError = (detail: string, fix: string) => ({
   status: 2,
@@ -146,6 +138,23 @@ describe("usage errors", () => {
     }
   );
 
+  it.each([
+    { args: ["sync", "cortx-api"] },
+    { args: ["install", "cortx-api"] },
+    { args: ["link", "cortx-api", "dev"] },
+    { args: ["up", "--sync", "--use", "cortx-api=dev"] },
+  ])("pacca $args exits 2 and creates nothing", ({ args }) => {
+    const sandbox = makeSandbox();
+    const { status } = pacca(args, { sandbox });
+
+    expect({
+      created: [sandbox.cwd, sandbox.home, sandbox.configHome].flatMap((dir) =>
+        readdirSync(dir, { encoding: "utf-8", recursive: true })
+      ),
+      status,
+    }).toStrictEqual({ created: [], status: 2 });
+  });
+
   it("names every unknown repository in one run", () => {
     const { status, stderr } = pacca(["status", "cortx-api", "xyzzy"]);
 
@@ -164,9 +173,9 @@ describe("usage errors", () => {
   it("reports every bad setting in one run, before the command runs", () => {
     const env = { PACCA_JOBS: "0", PACCA_USE: "cortx-api=dev" };
 
-    const text = pacca(["status"], env);
+    const text = pacca(["status"], { env });
 
-    const json = pacca(["--json", "status"], env);
+    const json = pacca(["--json", "status"], { env });
 
     expect({
       json: json.stdout,

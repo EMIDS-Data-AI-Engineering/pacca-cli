@@ -1,8 +1,9 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
+import { BranchSchema } from "./branch.ts";
 import { readSettings } from "./settings.ts";
-import type { SettingFlags } from "./settings.ts";
+import type { Env, SettingFlags } from "./settings.ts";
 
 const NO_FLAGS: SettingFlags = {
   branch: null,
@@ -11,11 +12,13 @@ const NO_FLAGS: SettingFlags = {
   use: [],
 };
 
+const NOTHING_SAVED = {};
+
 const flags = (given: Partial<SettingFlags>) => ({ ...NO_FLAGS, ...given });
 
 describe(readSettings, () => {
   it("gives the defaults, and no problem, when nothing is set", () => {
-    expect(readSettings(NO_FLAGS, {})).toStrictEqual({
+    expect(readSettings(NO_FLAGS, {}, NOTHING_SAVED)).toStrictEqual({
       problems: [],
       settings: {
         branch: "dev",
@@ -31,20 +34,28 @@ describe(readSettings, () => {
 
   it("treats a variable set to an empty string as unset", () => {
     expect(
-      readSettings(NO_FLAGS, {
-        COMPOSE_PROJECT_NAME: "",
-        PACCA_BRANCH: "",
-        PACCA_JOBS: "",
-        PACCA_USE: "",
-      })
-    ).toStrictEqual(readSettings(NO_FLAGS, {}));
+      readSettings(
+        NO_FLAGS,
+        {
+          COMPOSE_PROJECT_NAME: "",
+          PACCA_BRANCH: "",
+          PACCA_JOBS: "",
+          PACCA_USE: "",
+        },
+        NOTHING_SAVED
+      )
+    ).toStrictEqual(readSettings(NO_FLAGS, {}, NOTHING_SAVED));
   });
 
   it("takes a flag over a variable, and a variable over the default", () => {
-    const { settings } = readSettings(flags({ jobs: "4" }), {
-      PACCA_BRANCH: "feature/login",
-      PACCA_JOBS: "12",
-    });
+    const { settings } = readSettings(
+      flags({ jobs: "4" }),
+      {
+        PACCA_BRANCH: "feature/login",
+        PACCA_JOBS: "12",
+      },
+      NOTHING_SAVED
+    );
 
     expect({ branch: settings.branch, jobs: settings.jobs }).toStrictEqual({
       branch: "feature/login",
@@ -52,9 +63,39 @@ describe(readSettings, () => {
     });
   });
 
+  it("takes a saved branch over the default, and a flag or variable over the saved one", () => {
+    const saved = {
+      branch: BranchSchema.parse("saved-branch"),
+      fallback: BranchSchema.parse("saved-fallback"),
+    };
+
+    const read = (given: Partial<SettingFlags>, env: Env) => {
+      const { branch, fallback } = readSettings(
+        flags(given),
+        env,
+        saved
+      ).settings;
+
+      return { branch, fallback };
+    };
+
+    expect({
+      badVariable: read({}, { PACCA_BRANCH: "-x" }),
+      flag: read({ branch: "from-flag" }, { PACCA_BRANCH: "from-variable" }),
+      nothingElse: read({}, {}),
+      variable: read({}, { PACCA_FALLBACK_BRANCH: "from-variable" }),
+    }).toStrictEqual({
+      badVariable: { branch: "saved-branch", fallback: "saved-fallback" },
+      flag: { branch: "from-flag", fallback: "saved-fallback" },
+      nothingElse: { branch: "saved-branch", fallback: "saved-fallback" },
+      variable: { branch: "saved-branch", fallback: "from-variable" },
+    });
+  });
+
   it("checks a variable that a flag overrides", () => {
     expect(
-      readSettings(flags({ jobs: "4" }), { PACCA_JOBS: "zero" }).problems
+      readSettings(flags({ jobs: "4" }), { PACCA_JOBS: "zero" }, NOTHING_SAVED)
+        .problems
     ).toStrictEqual([
       {
         code: "PACCA_INVALID_SETTING",
@@ -70,7 +111,8 @@ describe(readSettings, () => {
     fc.assert(
       fc.property(fc.integer({ max: 32, min: 1 }), (jobs) => {
         expect(
-          readSettings(flags({ jobs: String(jobs) }), {}).settings.jobs
+          readSettings(flags({ jobs: String(jobs) }), {}, NOTHING_SAVED)
+            .settings.jobs
         ).toBe(jobs);
       })
     );
@@ -79,7 +121,9 @@ describe(readSettings, () => {
   it.each(["0", "33", "-1", "0x10", " 8", "8.0", "1e1", "", "eight"])(
     "refuses --jobs '%s', naming it as given",
     (jobs) => {
-      expect(readSettings(flags({ jobs }), {}).problems).toStrictEqual([
+      expect(
+        readSettings(flags({ jobs }), {}, NOTHING_SAVED).problems
+      ).toStrictEqual([
         {
           code: "PACCA_INVALID_SETTING",
           from: "flag",
@@ -98,8 +142,11 @@ describe(readSettings, () => {
     "reads PACCA_SKIP_RUNNER_IMAGE '$value' as $expected",
     ({ expected, value }) => {
       expect(
-        readSettings(NO_FLAGS, { PACCA_SKIP_RUNNER_IMAGE: value }).settings
-          .skipRunnerImage
+        readSettings(
+          NO_FLAGS,
+          { PACCA_SKIP_RUNNER_IMAGE: value },
+          NOTHING_SAVED
+        ).settings.skipRunnerImage
       ).toBe(expected);
     }
   );
@@ -113,7 +160,9 @@ describe(readSettings, () => {
     { name: "PACCA_BRANCH", reason: "branch", value: "-x" },
     { name: "PACCA_FALLBACK_BRANCH", reason: "branch", value: "a..b" },
   ])("refuses $name '$value'", ({ name, reason, value }) => {
-    expect(readSettings(NO_FLAGS, { [name]: value }).problems).toStrictEqual([
+    expect(
+      readSettings(NO_FLAGS, { [name]: value }, NOTHING_SAVED).problems
+    ).toStrictEqual([
       {
         code: "PACCA_INVALID_SETTING",
         from: "variable",
@@ -126,7 +175,11 @@ describe(readSettings, () => {
 
   it("checks setup's --branch and --fallback as branches", () => {
     expect(
-      readSettings(flags({ branch: "feature/", fallback: "main" }), {}).problems
+      readSettings(
+        flags({ branch: "feature/", fallback: "main" }),
+        {},
+        NOTHING_SAVED
+      ).problems
     ).toStrictEqual([
       {
         code: "PACCA_INVALID_SETTING",
@@ -142,9 +195,13 @@ describe(readSettings, () => {
 describe("--use and PACCA_USE", () => {
   it("reads space-separated pairs, and a --use wins for its repository", () => {
     expect(
-      readSettings(flags({ use: ["synapse-ui=feature/new"] }), {
-        PACCA_USE: "  pacca-cortex-api=feature/login\tsynapse-ui=dev ",
-      }).settings.use
+      readSettings(
+        flags({ use: ["synapse-ui=feature/new"] }),
+        {
+          PACCA_USE: "  pacca-cortex-api=feature/login\tsynapse-ui=dev ",
+        },
+        NOTHING_SAVED
+      ).settings.use
     ).toStrictEqual(
       new Map([
         ["pacca-cortex-api", "feature/login"],
@@ -155,9 +212,13 @@ describe("--use and PACCA_USE", () => {
 
   it("names each bad pair, and the reason", () => {
     expect(
-      readSettings(flags({ use: ["cortex-api", "=dev"] }), {
-        PACCA_USE: "cortx-api=dev cortex-ui=feature/ ok=",
-      }).problems.map(({ name, reason, value }) => ({ name, reason, value }))
+      readSettings(
+        flags({ use: ["cortex-api", "=dev"] }),
+        {
+          PACCA_USE: "cortx-api=dev cortex-ui=feature/ ok=",
+        },
+        NOTHING_SAVED
+      ).problems.map(({ name, reason, value }) => ({ name, reason, value }))
     ).toStrictEqual([
       {
         name: "PACCA_USE",
@@ -181,7 +242,8 @@ describe("--use and PACCA_USE", () => {
 
   it("splits a pair at its first '='", () => {
     expect(
-      readSettings(flags({ use: ["cortex-api=a=b"] }), {}).problems
+      readSettings(flags({ use: ["cortex-api=a=b"] }), {}, NOTHING_SAVED)
+        .problems
     ).toStrictEqual([
       {
         code: "PACCA_INVALID_SETTING",
