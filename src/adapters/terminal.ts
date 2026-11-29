@@ -59,6 +59,13 @@ export const stylesFor = (level: ColourLevel) =>
         yellow: styled("yellow"),
       } satisfies Styles);
 
+export const hasColour = (
+  env: Host["env"],
+  { isTTY }: Pick<Host["stderr"], "isTTY">
+) => colourLevel(env, isTTY) !== "off";
+
+export const boldWhereColoured = styled("bold");
+
 export const streamStyles = (
   env: Host["env"],
   { isTTY }: Pick<Host["stderr"], "isTTY">

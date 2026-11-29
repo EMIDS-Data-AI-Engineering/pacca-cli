@@ -151,7 +151,7 @@ export const addCommands = (
 
   withGlobalOptions(
     program
-      .command("help")
+      .command("help", { hidden: true })
       .argument("[command]")
       .summary("show the help for pacca or for one command")
   ).action((name) => {

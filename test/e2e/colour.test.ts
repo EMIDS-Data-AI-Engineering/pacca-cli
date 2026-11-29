@@ -1,12 +1,9 @@
-import { spawnSync } from "node:child_process";
-
 import { describe, expect, it } from "vite-plus/test";
 
+import { pacca } from "./pacca.ts";
+
 const usageError = (env: Readonly<Record<string, string>>) =>
-  spawnSync(process.execPath, ["src/main.ts", "--bogus"], {
-    encoding: "utf-8",
-    env: { PATH: process.env.PATH, ...env },
-  }).stderr.split("\n", 1)[0];
+  pacca(["--bogus"], env).stderr.split("\n", 1)[0];
 
 describe("colour", () => {
   it("prints an error's code in red where stderr has colour, and plain where it has none", () => {

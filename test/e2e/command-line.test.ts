@@ -1,18 +1,8 @@
-import { spawnSync } from "node:child_process";
-
 import { describe, expect, it } from "vite-plus/test";
 
+import { pacca } from "./pacca.ts";
+
 const DOCS = new URL("../../docs/diagnostics.md", import.meta.url).href;
-
-const pacca = (args: readonly string[]) => {
-  const { status, stderr, stdout } = spawnSync(
-    process.execPath,
-    ["src/main.ts", ...args],
-    { encoding: "utf-8", env: { PATH: process.env.PATH } }
-  );
-
-  return { status, stderr, stdout };
-};
 
 const TOP_LEVEL_FIX = "run `pacca --help` to see the commands and options";
 

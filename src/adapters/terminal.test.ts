@@ -1,7 +1,13 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
-import { colourLevel, streamStyles, stylesFor } from "./terminal.ts";
+import {
+  boldWhereColoured,
+  colourLevel,
+  hasColour,
+  streamStyles,
+  stylesFor,
+} from "./terminal.ts";
 
 describe(colourLevel, () => {
   it.each([
@@ -163,5 +169,25 @@ describe(streamStyles, () => {
       pipe: "failed",
       terminal: "\u001B[31mfailed\u001B[39m",
     });
+  });
+});
+
+describe(hasColour, () => {
+  it.each([
+    { env: {}, has: true, isTTY: true },
+    { env: {}, has: false, isTTY: false },
+    { env: { NO_COLOR: "1" }, has: false, isTTY: true },
+    { env: { FORCE_COLOR: "1" }, has: true, isTTY: false },
+  ])(
+    "is $has for $env on a stream whose isTTY is $isTTY",
+    ({ env, has, isTTY }) => {
+      expect(hasColour(env, { isTTY })).toBe(has);
+    }
+  );
+});
+
+describe(boldWhereColoured, () => {
+  it("makes text bold whatever the environment, for commander to strip where a stream has no colour", () => {
+    expect(boldWhereColoured("Usage:")).toBe("\u001B[1mUsage:\u001B[22m");
   });
 });

@@ -3,7 +3,7 @@ import { Command, CommanderError } from "@commander-js/extra-typings";
 import pkg from "../../package.json" with { type: "json" };
 import type { Host } from "../adapters/host.ts";
 import { watchPipes } from "../adapters/output.ts";
-import { streamStyles } from "../adapters/terminal.ts";
+import { hasColour, streamStyles } from "../adapters/terminal.ts";
 import { createCatalog } from "../diagnostics/catalog.ts";
 import { describeProblem, envelopeError } from "../diagnostics/report.ts";
 import { failed, renderEnvelope, succeeded } from "../domain/envelope.ts";
@@ -16,6 +16,7 @@ import {
   withGlobalOptions,
 } from "./commands.ts";
 import type { Run } from "./commands.ts";
+import { styleTitle, TOP_LEVEL_EPILOGUE } from "./help.ts";
 import { scanArgs } from "./scan.ts";
 import { NO_COMMAND, usageProblem } from "./usage-error.ts";
 
@@ -24,7 +25,15 @@ const HELP_WIDTH = 80;
 type Writer = Pick<NodeJS.WritableStream, "write">;
 
 export const createProgram = (
-  { stderr, stdout }: { readonly stderr: Writer; readonly stdout: Writer },
+  {
+    colours,
+    stderr,
+    stdout,
+  }: {
+    readonly colours: { readonly stderr: boolean; readonly stdout: boolean };
+    readonly stderr: Writer;
+    readonly stdout: Writer;
+  },
   run: Run
 ) => {
   const program = withGlobalOptions(
@@ -32,10 +41,11 @@ export const createProgram = (
       .enablePositionalOptions()
       .exitOverride()
       .showSuggestionAfterError(false)
+      .configureHelp({ styleTitle })
       .configureOutput({
-        getErrHasColors: () => false,
+        getErrHasColors: () => colours.stderr,
         getErrHelpWidth: () => HELP_WIDTH,
-        getOutHasColors: () => false,
+        getOutHasColors: () => colours.stdout,
         getOutHelpWidth: () => HELP_WIDTH,
         // oxlint-disable-next-line no-empty-function -- commander must print nothing: pacca prints usage errors itself
         outputError: () => {},
@@ -49,6 +59,7 @@ export const createProgram = (
   );
 
   addCommands(program, run);
+  program.addHelpText("after", TOP_LEVEL_EPILOGUE);
 
   return program;
 };
@@ -67,7 +78,18 @@ export const runCli = async (
 
   const { command, json } = scanArgs(host.args);
   const catalog = createCatalog(docsFile);
-  const program = createProgram(host, notBuilt);
+
+  const program = createProgram(
+    {
+      colours: {
+        stderr: hasColour(host.env, host.stderr),
+        stdout: hasColour(host.env, host.stdout),
+      },
+      stderr: host.stderr,
+      stdout: host.stdout,
+    },
+    notBuilt
+  );
 
   const answer = (problem: Problem) => {
     if (json) {

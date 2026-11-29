@@ -4,7 +4,11 @@ import { COMMANDS } from "./commands.ts";
 import type { CommandName, Globals } from "./commands.ts";
 import { createProgram } from "./program.ts";
 
-const SILENT = { stderr: { write: () => true }, stdout: { write: () => true } };
+const SILENT = {
+  colours: { stderr: false, stdout: false },
+  stderr: { write: () => true },
+  stdout: { write: () => true },
+};
 
 const runsOf = async (args: readonly string[]) => {
   const runs: { command: CommandName; globals: Globals }[] = [];
