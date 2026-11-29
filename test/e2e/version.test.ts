@@ -6,7 +6,7 @@ import pkg from "../../package.json" with { type: "json" };
 
 describe("pacca --version", () => {
   it("prints the version from a process", () => {
-    const { stdout } = spawnSync(
+    const { status, stderr, stdout } = spawnSync(
       process.execPath,
       ["src/main.ts", "--version"],
       {
@@ -14,6 +14,10 @@ describe("pacca --version", () => {
       }
     );
 
-    expect(stdout).toBe(`${pkg.version}\n`);
+    expect({ status, stderr, stdout }).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: `${pkg.version}\n`,
+    });
   });
 });

@@ -1,4 +1,30 @@
 #!/usr/bin/env node
-import { program } from "./cli/program.ts";
+import type { Host } from "./adapters/host.ts";
+import { runCli } from "./cli/program.ts";
 
-await program.parseAsync(process.argv);
+const host: Host = {
+  args: process.argv.slice(2),
+  cwd: process.cwd(),
+  env: { ...process.env },
+  kill: (pid, signal) => {
+    process.kill(pid, signal);
+  },
+  onStopSignal: (listener) => {
+    process.on("SIGINT", () => {
+      listener("SIGINT");
+    });
+    process.on("SIGTERM", () => {
+      listener("SIGTERM");
+    });
+  },
+  pid: process.pid,
+  platform: process.platform,
+  setExitStatus: (status) => {
+    process.exitCode = status;
+  },
+  stderr: process.stderr,
+  stdin: process.stdin,
+  stdout: process.stdout,
+};
+
+await runCli(host);
