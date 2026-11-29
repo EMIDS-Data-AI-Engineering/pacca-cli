@@ -2,10 +2,11 @@ import { inspect } from "node:util";
 
 import { ansiFormatter } from "nostics/formatters/ansi";
 
+import type { EnvelopeError } from "../domain/envelope.ts";
 import type { Problem } from "../domain/problems.ts";
 import { unstyled } from "../domain/styles.ts";
 import type { Styles } from "../domain/styles.ts";
-import { toDiagnostic } from "./catalog.ts";
+import { explain, toDiagnostic } from "./catalog.ts";
 import type { createCatalog } from "./catalog.ts";
 
 const causeChain = (cause: unknown) => {
@@ -53,4 +54,10 @@ export const describeProblem = (
       (cause) => `caused by: ${describeCause(cause, showStack)}`
     ),
   ].join("\n");
+};
+
+export const envelopeError = (problem: Problem) => {
+  const { fix, why } = explain(problem);
+
+  return { code: problem.code, message: why, fix } satisfies EnvelopeError;
 };

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { plainStyles } from "../domain/styles.ts";
 import type { Styles } from "../domain/styles.ts";
 import { createCatalog } from "./catalog.ts";
-import { describeProblem } from "./report.ts";
+import { describeProblem, envelopeError } from "./report.ts";
 
 const DOCS = new URL("file:///pacca/docs/diagnostics.md");
 
@@ -81,5 +81,34 @@ describe(describeProblem, () => {
       "caused by: Error: first",
       "caused by: Error: second",
     ]);
+  });
+});
+
+describe(envelopeError, () => {
+  it("gives the code, the message, and the fix the catalog has for it", () => {
+    expect(
+      envelopeError({
+        code: "PACCA_USAGE",
+        command: "ps",
+        detail: "unexpected argument 'extra'",
+      })
+    ).toStrictEqual({
+      code: "PACCA_USAGE",
+      message: "unexpected argument 'extra'",
+      fix: "run `pacca ps --help` to see how to use it",
+    });
+  });
+
+  it("leaves the cause out", () => {
+    expect(
+      envelopeError({
+        cause: new Error("token abc123"),
+        code: "PACCA_UNEXPECTED",
+      })
+    ).toStrictEqual({
+      code: "PACCA_UNEXPECTED",
+      message: "pacca stopped on an error it did not expect",
+      fix: "report it as a bug in pacca, with all of this output",
+    });
   });
 });

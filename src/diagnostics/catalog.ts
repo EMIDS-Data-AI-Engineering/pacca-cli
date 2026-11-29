@@ -7,9 +7,7 @@ import type {
   ProblemFields,
 } from "../domain/problems.ts";
 
-type Text<Code extends ProblemCode> =
-  | string
-  | ((fields: ProblemFields[Code]) => string);
+type Text<Code extends ProblemCode> = (fields: ProblemFields[Code]) => string;
 
 interface Entry<Code extends ProblemCode> {
   readonly example: Problem<Code>;
@@ -17,7 +15,9 @@ interface Entry<Code extends ProblemCode> {
   readonly why: Text<Code>;
 }
 
-export const ENTRIES = {
+type Entries = { readonly [Code in ProblemCode]: Entry<Code> };
+
+export const ENTRIES: Entries = {
   PACCA_UNEXPECTED: {
     example: {
       cause: new TypeError(
@@ -25,8 +25,8 @@ export const ENTRIES = {
       ),
       code: "PACCA_UNEXPECTED",
     },
-    fix: "report it as a bug in pacca, with all of this output",
-    why: "pacca stopped on an error it did not expect",
+    fix: () => "report it as a bug in pacca, with all of this output",
+    why: () => "pacca stopped on an error it did not expect",
   },
   PACCA_USAGE: {
     example: {
@@ -40,7 +40,7 @@ export const ENTRIES = {
         : `run \`pacca ${command} --help\` to see how to use it`,
     why: ({ detail }) => detail,
   },
-} satisfies { readonly [Code in ProblemCode]: Entry<Code> };
+};
 
 export const createCatalog = (docsFile?: URL) =>
   defineDiagnostics({
@@ -61,3 +61,9 @@ export const toDiagnostic = <Code extends ProblemCode>(
   catalog: Handles,
   problem: Problem<Code>
 ) => catalog[problem.code](problem);
+
+export const explain = <Code extends ProblemCode>(problem: Problem<Code>) => {
+  const { fix, why } = ENTRIES[problem.code];
+
+  return { fix: fix(problem), why: why(problem) };
+};

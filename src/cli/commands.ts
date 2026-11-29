@@ -1,3 +1,4 @@
+import { CommanderError } from "@commander-js/extra-typings";
 import type { Command, OptionValues } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
@@ -88,6 +89,8 @@ export type Run = (
   globals: Globals
 ) => Promise<void> | void;
 
+export const VERSION_REQUESTED = "pacca.version";
+
 export const withGlobalOptions = <
   Args extends unknown[],
   Opts extends OptionValues,
@@ -99,7 +102,10 @@ export const withGlobalOptions = <
     .option("-C, --workspace <dir>", "use the workspace in <dir>")
     .option("--json", "print the result as one JSON document")
     .option("-q, --quiet", "leave out step headers, notes, and child output")
-    .version(pkg.version, "--version", "print pacca's version");
+    .option("--version", "print pacca's version")
+    .on("option:version", () => {
+      throw new CommanderError(0, VERSION_REQUESTED, pkg.version);
+    });
 
 const globalsOf = ({
   json,
@@ -128,6 +134,12 @@ export const addCommands = (
 
     if (name === "compose") {
       command.action(async () => {
+        if (program.opts().json === true) {
+          command.error(
+            "option '--json' does not work with `compose`, which prints docker compose's own output"
+          );
+        }
+
         await run(name, globalsOf(program.opts()));
       });
     } else {
@@ -136,4 +148,29 @@ export const addCommands = (
       });
     }
   }
+
+  withGlobalOptions(
+    program
+      .command("help")
+      .argument("[command]")
+      .summary("show the help for pacca or for one command")
+  ).action((name) => {
+    if (name === undefined) {
+      program.outputHelp();
+
+      return;
+    }
+
+    const command = program.commands.find(
+      (subcommand) => subcommand.name() === name
+    );
+
+    if (command === undefined) {
+      program.error(`unknown command '${name}'`, {
+        code: "commander.unknownCommand",
+      });
+    }
+
+    command.outputHelp();
+  });
 };

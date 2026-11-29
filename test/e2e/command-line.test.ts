@@ -33,6 +33,7 @@ describe("usage errors", () => {
     { args: ["-V"], detail: "unknown option '-V'" },
     { args: ["bogus"], detail: "unknown command 'bogus'" },
     { args: ["-q", "bogus", "status"], detail: "unknown command 'bogus'" },
+    { args: ["help", "bogus"], detail: "unknown command 'bogus'" },
     {
       args: ["-C"],
       detail: "option '-C, --workspace <dir>' argument missing",

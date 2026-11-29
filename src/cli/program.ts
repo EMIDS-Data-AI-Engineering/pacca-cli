@@ -1,20 +1,25 @@
 import { Command, CommanderError } from "@commander-js/extra-typings";
-import type { CommandUnknownOpts } from "@commander-js/extra-typings";
 
+import pkg from "../../package.json" with { type: "json" };
 import type { Host } from "../adapters/host.ts";
 import { watchPipes } from "../adapters/output.ts";
 import { streamStyles } from "../adapters/terminal.ts";
 import { createCatalog } from "../diagnostics/catalog.ts";
-import { describeProblem } from "../diagnostics/report.ts";
+import { describeProblem, envelopeError } from "../diagnostics/report.ts";
+import { failed, renderEnvelope, succeeded } from "../domain/envelope.ts";
 import { EXIT_STATUS_BY_STOP } from "../domain/exit.ts";
 import { EXIT_STATUS_BY_CODE } from "../domain/problems.ts";
 import type { Problem } from "../domain/problems.ts";
-import { addCommands, withGlobalOptions } from "./commands.ts";
+import {
+  addCommands,
+  VERSION_REQUESTED,
+  withGlobalOptions,
+} from "./commands.ts";
 import type { Run } from "./commands.ts";
+import { scanArgs } from "./scan.ts";
+import { NO_COMMAND, usageProblem } from "./usage-error.ts";
 
 const HELP_WIDTH = 80;
-
-const ARGUMENT_LIST = new Intl.ListFormat("en", { type: "conjunction" });
 
 type Writer = Pick<NodeJS.WritableStream, "write">;
 
@@ -52,36 +57,6 @@ const notBuilt: Run = (command) => {
   throw new Error(`\`pacca ${command}\` is not built yet`);
 };
 
-const unexpectedArguments = ({
-  args,
-  registeredArguments,
-}: Pick<CommandUnknownOpts, "args" | "registeredArguments">) => {
-  const extra = args.slice(registeredArguments.length).map((arg) => `'${arg}'`);
-
-  return `unexpected argument${extra.length === 1 ? "" : "s"} ${ARGUMENT_LIST.format(extra)}`;
-};
-
-const usageProblem = (
-  error: CommanderError,
-  program: Pick<CommandUnknownOpts, "args" | "commands" | "registeredArguments">
-) => {
-  const command = program.commands.find(
-    (subcommand) => subcommand.name() === program.args[0]
-  );
-
-  return {
-    code: "PACCA_USAGE",
-    command: command?.name() ?? null,
-    detail:
-      error.code === "commander.excessArguments"
-        ? unexpectedArguments(command ?? program)
-        : error.message.replace(/^error: /u, ""),
-  } satisfies Problem;
-};
-
-const printedHelpOnStderr = (error: CommanderError) =>
-  error.code === "commander.help";
-
 export const runCli = async (
   host: Pick<Host, "args" | "env" | "setExitStatus" | "stderr" | "stdout">,
   docsFile: URL
@@ -90,26 +65,45 @@ export const runCli = async (
     host.setExitStatus(EXIT_STATUS_BY_STOP["stdout-closed"]);
   });
 
+  const { command, json } = scanArgs(host.args);
+  const catalog = createCatalog(docsFile);
   const program = createProgram(host, notBuilt);
 
-  const report = (problem: Problem) => {
-    host.stderr.write(
-      `${describeProblem(createCatalog(docsFile), problem, streamStyles(host.env, host.stderr))}\n`
-    );
+  const answer = (problem: Problem) => {
+    if (json) {
+      host.stdout.write(
+        renderEnvelope(failed(command, [envelopeError(problem)]))
+      );
+    }
+
     host.setExitStatus(EXIT_STATUS_BY_CODE[problem.code]);
+  };
+
+  const fail = (problem: Problem) => {
+    answer(problem);
+    host.stderr.write(
+      `${describeProblem(catalog, problem, streamStyles(host.env, host.stderr))}\n`
+    );
   };
 
   try {
     await program.parseAsync(host.args, { from: "user" });
   } catch (error) {
     if (!(error instanceof CommanderError)) {
-      report({ cause: error, code: "PACCA_UNEXPECTED" });
+      fail({ cause: error, code: "PACCA_UNEXPECTED" });
+    } else if (error.code === VERSION_REQUESTED) {
+      host.stdout.write(
+        json
+          ? renderEnvelope(succeeded(command, { version: pkg.version }))
+          : `${pkg.version}\n`
+      );
+      host.setExitStatus(0);
     } else if (error.exitCode === 0) {
       host.setExitStatus(0);
-    } else if (printedHelpOnStderr(error)) {
-      host.setExitStatus(EXIT_STATUS_BY_CODE.PACCA_USAGE);
+    } else if (error.code === "commander.help") {
+      answer(NO_COMMAND);
     } else {
-      report(usageProblem(error, program));
+      fail(usageProblem(error, program));
     }
   }
 };
