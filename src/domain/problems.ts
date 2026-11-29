@@ -2,7 +2,10 @@ import type { ExitStatus } from "./exit.ts";
 
 export interface ProblemFields {
   readonly PACCA_UNEXPECTED: { readonly cause: unknown };
-  readonly PACCA_USAGE: { readonly detail: string };
+  readonly PACCA_USAGE: {
+    readonly command: string | null;
+    readonly detail: string;
+  };
 }
 
 export type ProblemCode = keyof ProblemFields;

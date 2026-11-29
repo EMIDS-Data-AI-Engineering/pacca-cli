@@ -29,8 +29,15 @@ export const ENTRIES = {
     why: "pacca stopped on an error it did not expect",
   },
   PACCA_USAGE: {
-    example: { code: "PACCA_USAGE", detail: "unknown option '--colour'" },
-    fix: "run `pacca --help` to see the commands and options",
+    example: {
+      code: "PACCA_USAGE",
+      command: "status",
+      detail: "unknown option '--colour'",
+    },
+    fix: ({ command }) =>
+      command === null
+        ? "run `pacca --help` to see the commands and options"
+        : `run \`pacca ${command} --help\` to see how to use it`,
     why: ({ detail }) => detail,
   },
 } satisfies { readonly [Code in ProblemCode]: Entry<Code> };

@@ -19,11 +19,11 @@ Example:
 ## PACCA_USAGE
 
 - Why: unknown option '--colour'
-- Fix: run `pacca --help` to see the commands and options
+- Fix: run `pacca status --help` to see how to use it
 
 Example:
 
 ```text
 [PACCA_USAGE] unknown option '--colour'
-╰▶ fix: run `pacca --help` to see the commands and options
+╰▶ fix: run `pacca status --help` to see how to use it
 ```
