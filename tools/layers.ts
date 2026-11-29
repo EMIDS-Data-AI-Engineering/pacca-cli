@@ -121,6 +121,11 @@ const restriction = ({ exportName, name, owners }: Owned) =>
         name,
       };
 
+const subpathRestriction = ({ name, owners }: Owned) => ({
+  group: [`${name}/**`],
+  message: onlyOwners(owners, name),
+});
+
 const layerRestriction = ({ layer, owners }: OwnedLayer) => ({
   group: [`**/${layer}/**`],
   message: onlyOwners(owners, `${layer}/`),
@@ -147,6 +152,11 @@ const overrideFor = (scope: Scope) =>
           ],
           patterns: [
             ...(FORBIDDEN[scope.layer] ?? []),
+            ...OWNED.flatMap((owned) =>
+              owned.exportName !== undefined || owns(owned.owners, scope)
+                ? []
+                : [subpathRestriction(owned)]
+            ),
             ...OWNED_LAYERS.flatMap((owned) =>
               owns(owned.owners, scope) ? [] : [layerRestriction(owned)]
             ),

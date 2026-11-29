@@ -208,6 +208,13 @@ const PLANTED_FILES = [
     rule: "domain/ imports no node: module",
   },
   {
+    file: "src/domain/nostics-subpath.ts",
+    refused: [
+      "'nostics/formatters/ansi' import is restricted from being used by a pattern. Only src/diagnostics/ imports nostics.",
+    ],
+    rule: "only diagnostics/ imports a nostics subpath",
+  },
+  {
     file: "src/main.ts",
     refused: [
       CONSOLE_CALL,
