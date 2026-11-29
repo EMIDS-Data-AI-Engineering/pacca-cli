@@ -16,7 +16,12 @@ interface Scope {
 interface Owned {
   readonly exportName?: string;
   readonly name: string;
-  readonly owner: Scope;
+  readonly owners: readonly Scope[];
+}
+
+interface OwnedLayer {
+  readonly layer: Layer;
+  readonly owners: readonly Scope[];
 }
 
 interface Pattern {
@@ -34,14 +39,24 @@ const LAYERS: readonly Layer[] = [
 ];
 
 const OWNED: readonly Owned[] = [
-  { name: "@commander-js/extra-typings", owner: { layer: "cli" } },
-  { name: "commander", owner: { layer: "cli" } },
-  { name: "nostics", owner: { layer: "diagnostics" } },
-  { name: "node:child_process", owner: { file: "run.ts", layer: "adapters" } },
+  { name: "@commander-js/extra-typings", owners: [{ layer: "cli" }] },
+  { name: "commander", owners: [{ layer: "cli" }] },
+  { name: "nostics", owners: [{ layer: "diagnostics" }] },
+  {
+    name: "node:child_process",
+    owners: [{ file: "run.ts", layer: "adapters" }],
+  },
   {
     exportName: "styleText",
     name: "node:util",
-    owner: { file: "terminal.ts", layer: "adapters" },
+    owners: [{ file: "terminal.ts", layer: "adapters" }],
+  },
+];
+
+const OWNED_LAYERS: readonly OwnedLayer[] = [
+  {
+    layer: "diagnostics",
+    owners: [{ layer: "cli" }, { file: "doctor.ts", layer: "actions" }],
   },
 ];
 
@@ -85,18 +100,31 @@ const everySourceFile = {
 
 const where = ({ file = "", layer }: Scope) => `src/${layer}/${file}`;
 
-const owns = (owner: Scope, scope: Scope) =>
-  owner.layer === scope.layer &&
-  (owner.file === undefined || owner.file === scope.file);
+const owns = (owners: readonly Scope[], scope: Scope) =>
+  owners.some(
+    (owner) =>
+      owner.layer === scope.layer &&
+      (owner.file === undefined || owner.file === scope.file)
+  );
 
-const restriction = ({ exportName, name, owner }: Owned) =>
+const OWNER_LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
+const onlyOwners = (owners: readonly Scope[], imported: string) =>
+  `Only ${OWNER_LIST.format(owners.map(where))} ${owners.length === 1 ? "imports" : "import"} ${imported}.`;
+
+const restriction = ({ exportName, name, owners }: Owned) =>
   exportName === undefined
-    ? { message: `Only ${where(owner)} imports ${name}.`, name }
+    ? { message: onlyOwners(owners, name), name }
     : {
         importNames: ["default", exportName],
-        message: `Only ${where(owner)} imports ${exportName} from ${name}.`,
+        message: onlyOwners(owners, `${exportName} from ${name}`),
         name,
       };
+
+const layerRestriction = ({ layer, owners }: OwnedLayer) => ({
+  group: [`**/${layer}/**`],
+  message: onlyOwners(owners, `${layer}/`),
+});
 
 const overrideFor = (scope: Scope) =>
   ({
@@ -114,10 +142,15 @@ const overrideFor = (scope: Scope) =>
           paths: [
             { message: PROCESS, name: "node:process" },
             ...OWNED.flatMap((owned) =>
-              owns(owned.owner, scope) ? [] : [restriction(owned)]
+              owns(owned.owners, scope) ? [] : [restriction(owned)]
             ),
           ],
-          patterns: FORBIDDEN[scope.layer] ?? [],
+          patterns: [
+            ...(FORBIDDEN[scope.layer] ?? []),
+            ...OWNED_LAYERS.flatMap((owned) =>
+              owns(owned.owners, scope) ? [] : [layerRestriction(owned)]
+            ),
+          ],
         },
       ],
     },
@@ -127,7 +160,7 @@ const overrideFor = (scope: Scope) =>
 export const layerOverrides: OxlintOverride[] = [
   everySourceFile,
   ...LAYERS.map((layer) => overrideFor({ layer })),
-  ...OWNED.flatMap(({ owner }) =>
-    owner.file === undefined ? [] : [overrideFor(owner)]
+  ...[...OWNED, ...OWNED_LAYERS].flatMap(({ owners }) =>
+    owners.filter((owner) => owner.file !== undefined).map(overrideFor)
   ),
 ];

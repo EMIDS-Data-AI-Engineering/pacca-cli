@@ -55,6 +55,9 @@ const DOMAIN_IS_PURE =
 
 const PROCESS = "Only src/main.ts touches the process.";
 
+const IMPORTS_DIAGNOSTICS =
+  "import is restricted from being used by a pattern. Only src/cli/ and src/actions/doctor.ts import diagnostics/.";
+
 const CONSOLE =
   "console writes past pacca's output, and stdout holds only the result.";
 
@@ -68,6 +71,18 @@ const PLANTED_FILES = [
       "'../cli/program.ts' import is restricted from being used by a pattern. actions imports nothing from cli/.",
     ],
     rule: "actions/ imports nothing from cli/",
+  },
+  {
+    file: "src/actions/diagnostics.ts",
+    refused: [`'../diagnostics/catalog.ts' ${IMPORTS_DIAGNOSTICS}`],
+    rule: "actions/ imports nothing from diagnostics/",
+  },
+  {
+    file: "src/actions/doctor.ts",
+    refused: [
+      "'../cli/program.ts' import is restricted from being used by a pattern. actions imports nothing from cli/.",
+    ],
+    rule: "actions/doctor.ts imports diagnostics/ but nothing from cli/",
   },
   {
     file: "src/actions/global-this.ts",
@@ -108,6 +123,11 @@ const PLANTED_FILES = [
     file: "src/adapters/cli.ts",
     refused: [`'../cli/program.ts' ${IMPORTS_ACTIONS_OR_CLI}`],
     rule: "adapters/ imports nothing from cli/",
+  },
+  {
+    file: "src/adapters/diagnostics.ts",
+    refused: [`'../diagnostics/catalog.ts' ${IMPORTS_DIAGNOSTICS}`],
+    rule: "adapters/ imports nothing from diagnostics/",
   },
   {
     file: "src/adapters/git.ts",
@@ -176,6 +196,11 @@ const PLANTED_FILES = [
       "'commander' import is restricted from being used. Only src/cli/ imports commander.",
     ],
     rule: "only cli/ imports commander",
+  },
+  {
+    file: "src/domain/diagnostics.ts",
+    refused: [`'../diagnostics/catalog.ts' ${IMPORTS_DIAGNOSTICS}`],
+    rule: "domain/ imports nothing from diagnostics/",
   },
   {
     file: "src/domain/fs.ts",
