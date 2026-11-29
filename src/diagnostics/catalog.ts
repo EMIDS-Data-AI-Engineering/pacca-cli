@@ -5,12 +5,30 @@ import type {
   Problem,
   ProblemCode,
   ProblemFields,
+  SettingReason,
 } from "../domain/problems.ts";
 import { REPOS, shortName } from "../domain/repos.ts";
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" });
 
 const REPO_LIST = LIST.format(REPOS.map((name) => shortName(name)));
+
+const reposFix = (closest: string | null) =>
+  didYouMean(
+    closest,
+    `the repositories are ${REPO_LIST}, each with or without 'pacca-'`
+  );
+
+const EXPECTED = {
+  branch: "a valid branch name",
+  "compose-project":
+    "lowercase letters, digits, hyphens, and underscores, starting with a letter or digit",
+  "github-org": "letters, digits, and hyphens, starting with a letter or digit",
+  jobs: "a whole number from 1 to 32",
+  pair: "repo=branch",
+  "pair-branch": "repo=branch with a valid branch name",
+  "zero-or-one": "'0' or '1'",
+} as const satisfies Record<Exclude<SettingReason["kind"], "repo">, string>;
 
 const didYouMean = (closest: string | null, rest: string) =>
   closest === null
@@ -28,6 +46,31 @@ interface Entry<Code extends ProblemCode> {
 type Entries = { readonly [Code in ProblemCode]: Entry<Code> };
 
 export const ENTRIES: Entries = {
+  PACCA_INVALID_SETTING: {
+    example: {
+      code: "PACCA_INVALID_SETTING",
+      from: "variable",
+      name: "PACCA_JOBS",
+      reason: { kind: "jobs" },
+      value: "0",
+    },
+    fix: ({ from, name, reason }) => {
+      if (reason.kind === "repo") {
+        return reposFix(reason.closest);
+      }
+
+      return from === "variable"
+        ? `set ${name} to ${EXPECTED[reason.kind]}, or unset it`
+        : `give ${name} ${EXPECTED[reason.kind]}`;
+    },
+    why: ({ from, name, reason, value }) => {
+      const given = `${from === "variable" ? "variable " : ""}${name} '${value}'`;
+
+      return reason.kind === "repo"
+        ? `${given} names no repository pacca knows`
+        : `${given} is not ${EXPECTED[reason.kind]}`;
+    },
+  },
   PACCA_UNEXPECTED: {
     example: {
       cause: new TypeError(
@@ -54,11 +97,7 @@ export const ENTRIES: Entries = {
       code: "PACCA_UNKNOWN_REPO",
       name: "cortx-api",
     },
-    fix: ({ closest }) =>
-      didYouMean(
-        closest,
-        `the repositories are ${REPO_LIST}, each with or without 'pacca-'`
-      ),
+    fix: ({ closest }) => reposFix(closest),
     why: ({ name }) => `unknown repository '${name}'`,
   },
   PACCA_USAGE: {

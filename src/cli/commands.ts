@@ -2,9 +2,11 @@ import { CommanderError, Option } from "@commander-js/extra-typings";
 import type { Command, OptionValues } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
+import { COMMAND_NAMES } from "../domain/commands.ts";
+import type { CommandName, Variant } from "../domain/commands.ts";
 import { PaccaError } from "../domain/problems.ts";
 import type { Problem } from "../domain/problems.ts";
-import { parseRepoNames } from "../domain/repos.ts";
+import type { SettingFlags } from "../domain/settings.ts";
 import { closest } from "../utils/closest.ts";
 import { commandEpilogue } from "./help.ts";
 
@@ -115,7 +117,7 @@ export const COMMANDS = {
   },
 } as const satisfies Readonly<
   Record<
-    string,
+    CommandName,
     {
       readonly changes: readonly string[];
       readonly example: string;
@@ -125,11 +127,9 @@ export const COMMANDS = {
   >
 >;
 
-export type CommandName = keyof typeof COMMANDS;
-
 export const unknownCommand = (name: string) =>
   ({
-    closest: closest(name, Object.keys(COMMANDS)),
+    closest: closest(name, COMMAND_NAMES),
     code: "PACCA_UNKNOWN_COMMAND",
     name,
   }) satisfies Problem;
@@ -140,10 +140,15 @@ export interface Globals {
   readonly workspace: string | null;
 }
 
-export type Run = (
-  command: CommandName,
-  globals: Globals
-) => Promise<void> | void;
+export interface Invocation {
+  readonly command: CommandName;
+  readonly globals: Globals;
+  readonly repos: readonly string[];
+  readonly settings: SettingFlags;
+  readonly variant: Variant;
+}
+
+export type Run = (invocation: Invocation) => Promise<void> | void;
 
 export const VERSION_REQUESTED = "pacca.version";
 
@@ -183,18 +188,18 @@ const globalsOf = ({ json, quiet, workspace }: GlobalValues) =>
     workspace: workspace ?? null,
   }) satisfies Globals;
 
-const requireRepoNames = (typed: readonly string[]) => {
-  const {
-    names,
-    problems: [first, ...rest],
-  } = parseRepoNames(typed);
-
-  if (first !== undefined) {
-    throw new PaccaError([first, ...rest]);
-  }
-
-  return names;
+const NO_SETTING_FLAGS: SettingFlags = {
+  branch: null,
+  fallback: null,
+  jobs: null,
+  use: [],
 };
+
+interface Input {
+  readonly repos?: readonly string[];
+  readonly settings?: Partial<SettingFlags>;
+  readonly variant?: Variant;
+}
 
 const collect = (value: string, previous?: readonly string[]) => [
   ...(previous ?? []),
@@ -215,11 +220,19 @@ export const addCommands = (
       .addHelpText("after", commandEpilogue(changes, example));
   };
 
-  const runs =
-    (name: CommandName, own: { readonly opts: () => GlobalValues }) =>
-    async () => {
-      await run(name, globalsOf({ ...program.opts(), ...own.opts() }));
-    };
+  const invoke = async (
+    command: CommandName,
+    own: { readonly opts: () => GlobalValues },
+    { repos = [], settings = {}, variant = command }: Input = {}
+  ) => {
+    await run({
+      command,
+      repos,
+      variant,
+      globals: globalsOf({ ...program.opts(), ...own.opts() }),
+      settings: { ...NO_SETTING_FLAGS, ...settings },
+    });
+  };
 
   const status = withGlobalOptions(
     entry("status").argument(
@@ -229,12 +242,14 @@ export const addCommands = (
   );
 
   status.action(async (repos) => {
-    requireRepoNames(repos);
-    await runs("status", status)();
+    await invoke("status", status, { repos });
   });
 
   const ps = withGlobalOptions(entry("ps"));
-  ps.action(runs("ps", ps));
+
+  ps.action(async () => {
+    await invoke("ps", ps);
+  });
 
   const logs = withGlobalOptions(
     entry("logs")
@@ -249,11 +264,14 @@ export const addCommands = (
       logs.error("option '--follow' cannot be used with option '--json'");
     }
 
-    await runs("logs", logs)();
+    await invoke("logs", logs);
   });
 
   const doctor = withGlobalOptions(entry("doctor"));
-  doctor.action(runs("doctor", doctor));
+
+  doctor.action(async () => {
+    await invoke("doctor", doctor);
+  });
 
   const up = withGlobalOptions(
     entry("up")
@@ -278,7 +296,10 @@ export const addCommands = (
       );
     }
 
-    await runs("up", up)();
+    await invoke("up", up, {
+      settings: { jobs: jobs ?? null, use: use ?? [] },
+      variant: sync === true ? "up --sync" : "up",
+    });
   });
 
   const sync = withGlobalOptions(
@@ -291,9 +312,11 @@ export const addCommands = (
       .option(JOBS, "how many repositories to fetch at once (default 8)")
   );
 
-  sync.action(async (repos) => {
-    requireRepoNames(repos);
-    await runs("sync", sync)();
+  sync.action(async (repos, { jobs, use }) => {
+    await invoke("sync", sync, {
+      repos,
+      settings: { jobs: jobs ?? null, use: use ?? [] },
+    });
   });
 
   const link = withGlobalOptions(
@@ -303,8 +326,7 @@ export const addCommands = (
   );
 
   link.action(async (repo) => {
-    requireRepoNames([repo]);
-    await runs("link", link)();
+    await invoke("link", link, { repos: [repo] });
   });
 
   const install = withGlobalOptions(
@@ -322,16 +344,24 @@ export const addCommands = (
       .option("--remove", "take away what install made")
   );
 
-  install.action(async (repos) => {
-    requireRepoNames(repos);
-    await runs("install", install)();
+  install.action(async (repos, { jobs }) => {
+    await invoke("install", install, {
+      repos,
+      settings: { jobs: jobs ?? null },
+    });
   });
 
   const migrate = withGlobalOptions(entry("migrate"));
-  migrate.action(runs("migrate", migrate));
+
+  migrate.action(async () => {
+    await invoke("migrate", migrate);
+  });
 
   const down = withGlobalOptions(entry("down"));
-  down.action(runs("down", down));
+
+  down.action(async () => {
+    await invoke("down", down);
+  });
 
   const setup = withGlobalOptions(
     entry("setup")
@@ -348,7 +378,12 @@ export const addCommands = (
       )
   );
 
-  setup.action(runs("setup", setup));
+  setup.action(async ({ branch, fallback, remove }) => {
+    await invoke("setup", setup, {
+      settings: { branch: branch ?? null, fallback: fallback ?? null },
+      variant: remove === true ? "setup --remove" : "setup",
+    });
+  });
 
   const compose = entry("compose")
     .helpOption(HELP, SHOW_HELP)
@@ -362,7 +397,7 @@ export const addCommands = (
       );
     }
 
-    await runs("compose", compose)();
+    await invoke("compose", compose);
   });
 
   withGlobalOptions(

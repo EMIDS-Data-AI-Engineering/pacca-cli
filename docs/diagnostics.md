@@ -4,6 +4,18 @@
 
 Each section is one code that pacca prints when a run ends with an error. pacca links each error to its section.
 
+## PACCA_INVALID_SETTING
+
+- Why: variable PACCA_JOBS '0' is not a whole number from 1 to 32
+- Fix: set PACCA_JOBS to a whole number from 1 to 32, or unset it
+
+Example:
+
+```text
+[PACCA_INVALID_SETTING] variable PACCA_JOBS '0' is not a whole number from 1 to 32
+╰▶ fix: set PACCA_JOBS to a whole number from 1 to 32, or unset it
+```
+
 ## PACCA_UNEXPECTED
 
 - Why: pacca stopped on an error it did not expect

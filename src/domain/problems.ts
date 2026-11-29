@@ -1,6 +1,22 @@
 import type { ExitStatus } from "./exit.ts";
 
+export type SettingReason =
+  | { readonly kind: "branch" }
+  | { readonly kind: "compose-project" }
+  | { readonly kind: "github-org" }
+  | { readonly kind: "jobs" }
+  | { readonly kind: "pair" }
+  | { readonly kind: "pair-branch" }
+  | { readonly closest: string | null; readonly kind: "repo" }
+  | { readonly kind: "zero-or-one" };
+
 export interface ProblemFields {
+  readonly PACCA_INVALID_SETTING: {
+    readonly from: "flag" | "variable";
+    readonly name: string;
+    readonly reason: SettingReason;
+    readonly value: string;
+  };
   readonly PACCA_UNEXPECTED: { readonly cause: unknown };
   readonly PACCA_UNKNOWN_COMMAND: {
     readonly closest: string | null;
@@ -26,6 +42,7 @@ export type Problem<Code extends ProblemCode = ProblemCode> = {
 }[Code];
 
 export const EXIT_STATUS_BY_CODE = {
+  PACCA_INVALID_SETTING: 2,
   PACCA_UNEXPECTED: 1,
   PACCA_UNKNOWN_COMMAND: 2,
   PACCA_UNKNOWN_REPO: 2,

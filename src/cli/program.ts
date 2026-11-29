@@ -6,16 +6,20 @@ import { watchPipes } from "../adapters/output.ts";
 import { hasColour, streamStyles } from "../adapters/terminal.ts";
 import { createCatalog } from "../diagnostics/catalog.ts";
 import { describeProblem, envelopeError } from "../diagnostics/report.ts";
+import { NEEDS } from "../domain/commands.ts";
 import { failed, renderEnvelope, succeeded } from "../domain/envelope.ts";
 import { EXIT_STATUS_BY_STOP } from "../domain/exit.ts";
 import { exitStatusOf, PaccaError } from "../domain/problems.ts";
 import type { Problems } from "../domain/problems.ts";
+import { parseRepoNames } from "../domain/repos.ts";
+import { readSettings } from "../domain/settings.ts";
+import type { Env } from "../domain/settings.ts";
 import {
   addCommands,
   VERSION_REQUESTED,
   withGlobalOptions,
 } from "./commands.ts";
-import type { Run } from "./commands.ts";
+import type { Invocation, Run } from "./commands.ts";
 import { styleTitle, TOP_LEVEL_EPILOGUE } from "./help.ts";
 import { scanArgs } from "./scan.ts";
 import { NO_COMMAND, usageProblem } from "./usage-error.ts";
@@ -67,8 +71,26 @@ export const createProgram = (
   return program;
 };
 
-const notBuilt: Run = (command) => {
-  throw new Error(`\`pacca ${command}\` is not built yet`);
+export const prepare = ({ repos, settings, variant }: Invocation, env: Env) => {
+  const named = parseRepoNames(repos);
+  const read = readSettings(settings, env);
+
+  const [first, ...rest] = [
+    ...named.problems,
+    ...(NEEDS[variant].runsWithInvalidSettings ? [] : read.problems),
+  ];
+
+  if (first !== undefined) {
+    throw new PaccaError([first, ...rest]);
+  }
+
+  return { repos: named.names, settings: read.settings };
+};
+
+const notBuilt = (env: Env) => (invocation: Invocation) => {
+  prepare(invocation, env);
+
+  throw new Error(`\`pacca ${invocation.command}\` is not built yet`);
 };
 
 export const runCli = async (
@@ -91,7 +113,7 @@ export const runCli = async (
       stderr: host.stderr,
       stdout: host.stdout,
     },
-    notBuilt
+    notBuilt(host.env)
   );
 
   const answer = ([first, ...rest]: Problems) => {

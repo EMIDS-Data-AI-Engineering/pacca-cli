@@ -23,14 +23,16 @@ export type RepoName = (typeof REPOS)[number];
 
 export const shortName = (name: RepoName) => name.slice(PREFIX.length);
 
-const findRepo = (typed: string) =>
+export const findRepo = (typed: string) =>
   REPOS.find((name) => name === typed || shortName(name) === typed) ?? null;
 
 const FORMS = REPOS.flatMap((name) => [name, shortName(name)]);
 
+export const closestRepo = (typed: string) => closest(typed, FORMS);
+
 export const unknownRepo = (typed: string) =>
   ({
-    closest: closest(typed, FORMS),
+    closest: closestRepo(typed),
     code: "PACCA_UNKNOWN_REPO",
     name: typed,
   }) satisfies Problem;

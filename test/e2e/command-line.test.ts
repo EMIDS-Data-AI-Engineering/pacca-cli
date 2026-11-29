@@ -161,6 +161,45 @@ describe("usage errors", () => {
     });
   });
 
+  it("reports every bad setting in one run, before the command runs", () => {
+    const env = { PACCA_JOBS: "0", PACCA_USE: "cortx-api=dev" };
+
+    const text = pacca(["status"], env);
+
+    const json = pacca(["--json", "status"], env);
+
+    expect({
+      json: json.stdout,
+      status: [text.status, json.status],
+      whys: text.stderr.split("\n").filter((line) => line.startsWith("[")),
+    }).toStrictEqual({
+      json: `${JSON.stringify({
+        schemaVersion: 1,
+        command: "status",
+        ok: false,
+        errors: [
+          {
+            code: "PACCA_INVALID_SETTING",
+            message:
+              "variable PACCA_USE 'cortx-api=dev' names no repository pacca knows",
+            fix: `did you mean 'cortex-api'? The ${REPO_LIST}`,
+          },
+          {
+            code: "PACCA_INVALID_SETTING",
+            message:
+              "variable PACCA_JOBS '0' is not a whole number from 1 to 32",
+            fix: "set PACCA_JOBS to a whole number from 1 to 32, or unset it",
+          },
+        ],
+      })}\n`,
+      status: [2, 2],
+      whys: [
+        "[PACCA_INVALID_SETTING] variable PACCA_USE 'cortx-api=dev' names no repository pacca knows",
+        "[PACCA_INVALID_SETTING] variable PACCA_JOBS '0' is not a whole number from 1 to 32",
+      ],
+    });
+  });
+
   it("no command prints the help on stderr and exits 2", () => {
     const help = pacca(["--help"]);
 
