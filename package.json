@@ -19,7 +19,8 @@
     "test": "vp test",
     "check": "vp check",
     "prepare": "vp config",
-    "coverage": "vp test run --coverage"
+    "coverage": "vp test run --coverage",
+    "mutation": "stryker run"
   },
   "dependencies": {
     "@commander-js/extra-typings": "15.1.0",
@@ -30,6 +31,8 @@
   },
   "devDependencies": {
     "@interfere/landmines": "0.1.1",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/node": "^26.6.5",
     "@vitest/coverage-v8": "5.1.1",
     "eslint-plugin-github": "6.1.2",
@@ -37,7 +40,8 @@
     "fast-check": "4.11.0",
     "typescript": "6.0.3",
     "ultracite": "8.3.1",
-    "vite-plus": "1.8.0"
+    "vite-plus": "1.8.0",
+    "vitest": "5.1.1"
   },
   "devEngines": {
     "packageManager": {
