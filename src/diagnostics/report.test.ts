@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { createCatalog } from "./catalog.ts";
+import { describeProblem } from "./report.ts";
+
+const DOCS = new URL("file:///pacca/docs/diagnostics.md");
+
+const unexpected = (cause: unknown) =>
+  describeProblem(createCatalog(DOCS), { cause, code: "PACCA_UNEXPECTED" });
+
+const causeLines = (text: string) =>
+  text.split("\n").filter((line) => line.startsWith("caused by: "));
+
+describe(describeProblem, () => {
+  it("leads with the code, then the fix, then the link to the code's section", () => {
+    const [header, fix, see] = unexpected(new Error("boom")).split("\n");
+
+    expect({
+      fix: fix?.startsWith("├▶ fix: "),
+      header: header?.startsWith("[PACCA_UNEXPECTED] "),
+      see,
+    }).toStrictEqual({
+      fix: true,
+      header: true,
+      see: "╰▶ see: file:///pacca/docs/diagnostics.md#pacca_unexpected",
+    });
+  });
+
+  it("follows the cause chain, outermost first", () => {
+    const root = new RangeError("root");
+    const text = unexpected(new TypeError("outer", { cause: root }));
+
+    expect(causeLines(text)).toStrictEqual([
+      "caused by: TypeError: outer",
+      "caused by: RangeError: root",
+    ]);
+  });
+
+  it("shows the stack of an unexpected error", () => {
+    expect(unexpected(new TypeError("outer"))).toMatch(
+      /^caused by: TypeError: outer\n {4}at /mu
+    );
+  });
+
+  it("prints a cause that is not an Error as a value", () => {
+    expect(causeLines(unexpected({ status: 7 }))).toStrictEqual([
+      "caused by: { status: 7 }",
+    ]);
+  });
+
+  it("stops at a cause it has already printed", () => {
+    const first = new Error("first");
+    const second = new Error("second", { cause: first });
+    first.cause = second;
+
+    expect(causeLines(unexpected(first))).toStrictEqual([
+      "caused by: Error: first",
+      "caused by: Error: second",
+    ]);
+  });
+});

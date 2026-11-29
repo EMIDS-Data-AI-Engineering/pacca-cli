@@ -2,6 +2,9 @@ import { Command, CommanderError } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
 import type { Host } from "../adapters/host.ts";
+import { createCatalog } from "../diagnostics/catalog.ts";
+import { describeProblem } from "../diagnostics/report.ts";
+import { EXIT_STATUS_BY_CODE } from "../domain/problems.ts";
 
 const HELP_WIDTH = 80;
 
@@ -23,15 +26,21 @@ const createProgram = ({ stderr, stdout }: Pick<Host, "stderr" | "stdout">) =>
     });
 
 export const runCli = async (
-  host: Pick<Host, "args" | "setExitStatus" | "stderr" | "stdout">
+  host: Pick<Host, "args" | "setExitStatus" | "stderr" | "stdout">,
+  docsFile: URL
 ) => {
   try {
     await createProgram(host).parseAsync(host.args, { from: "user" });
   } catch (error) {
-    if (!(error instanceof CommanderError)) {
-      throw error;
+    if (error instanceof CommanderError) {
+      host.setExitStatus(error.exitCode);
+
+      return;
     }
 
-    host.setExitStatus(error.exitCode);
+    const problem = { cause: error, code: "PACCA_UNEXPECTED" } as const;
+
+    host.stderr.write(`${describeProblem(createCatalog(docsFile), problem)}\n`);
+    host.setExitStatus(EXIT_STATUS_BY_CODE[problem.code]);
   }
 };

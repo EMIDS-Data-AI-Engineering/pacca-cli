@@ -27,4 +27,4 @@ const host: Host = {
   stdout: process.stdout,
 };
 
-await runCli(host);
+await runCli(host, new URL("../docs/diagnostics.md", import.meta.url));
