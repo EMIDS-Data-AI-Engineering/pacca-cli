@@ -39,6 +39,12 @@ export default defineConfig({
     ignorePatterns: [...ultraciteFmt.ignorePatterns, "CLAUDE.md"],
   },
   test: {
+    coverage: {
+      provider: "v8",
+      autoAttachSubprocess: true,
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.test.ts"],
+    },
     projects: [
       { test: { name: "unit", include: ["src/**/*.test.ts"] } },
       { test: { name: "e2e", include: ["test/e2e/**/*.test.ts"] } },

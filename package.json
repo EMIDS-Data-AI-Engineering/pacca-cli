@@ -18,7 +18,8 @@
     "dev": "vp pack --watch",
     "test": "vp test",
     "check": "vp check",
-    "prepare": "vp config"
+    "prepare": "vp config",
+    "coverage": "vp test run --coverage"
   },
   "dependencies": {
     "@commander-js/extra-typings": "15.1.0",
@@ -30,6 +31,7 @@
   "devDependencies": {
     "@interfere/landmines": "0.1.1",
     "@types/node": "^26.6.5",
+    "@vitest/coverage-v8": "5.1.1",
     "eslint-plugin-github": "6.1.2",
     "eslint-plugin-sonarjs": "4.2.3",
     "typescript": "6.0.3",
