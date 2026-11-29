@@ -1,17 +1,22 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
 import { renderDiagnosticsDoc } from "./doc.ts";
 
-describe("docs/diagnostics.md", () => {
-  it("is what the catalog generates; run `vp run diagnostics-doc` after changing the catalog", () => {
-    const committed = readFileSync(
-      path.join(import.meta.dirname, "../../docs/diagnostics.md"),
-      "utf-8"
-    );
+const DOC = path.join(import.meta.dirname, "../../docs/diagnostics.md");
 
-    expect(committed).toBe(renderDiagnosticsDoc());
+describe("docs/diagnostics.md", () => {
+  it("is what the catalog generates, and a failed run rewrites it", ({
+    onTestFailed,
+  }) => {
+    const generated = renderDiagnosticsDoc();
+
+    onTestFailed(() => {
+      writeFileSync(DOC, generated);
+    });
+
+    expect(readFileSync(DOC, "utf-8")).toBe(generated);
   });
 });

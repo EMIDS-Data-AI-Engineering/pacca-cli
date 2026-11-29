@@ -1,4 +1,4 @@
-<!-- Generated from src/diagnostics/catalog.ts by `vp run diagnostics-doc`. Do not edit it by hand. -->
+<!-- Generated from src/diagnostics/catalog.ts. `vp test` rewrites it when it is out of date. Do not edit it by hand. -->
 
 # pacca error codes
 

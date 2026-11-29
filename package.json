@@ -20,8 +20,7 @@
     "check": "vp check",
     "prepare": "vp config",
     "coverage": "vp test run --coverage",
-    "mutation": "stryker run",
-    "diagnostics-doc": "node tools/diagnostics-doc.ts"
+    "mutation": "stryker run"
   },
   "dependencies": {
     "@commander-js/extra-typings": "15.1.0",
