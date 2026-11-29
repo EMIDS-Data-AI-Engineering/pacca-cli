@@ -30,14 +30,7 @@ export default defineConfig({
       ...layerOverrides,
       {
         files: ["**/*.test.ts"],
-        plugins: ["vitest"],
-        rules: {
-          "sonarjs/no-empty-test-file": "error",
-          "vitest/no-standalone-expect": [
-            "error",
-            { additionalTestBlockFunctions: ["test.prop"] },
-          ],
-        },
+        rules: { "sonarjs/no-empty-test-file": "error" },
       },
     ],
   },

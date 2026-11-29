@@ -1,4 +1,4 @@
-import { fc, test } from "@fast-check/vitest";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
 import { userDirs } from "./xdg.ts";
@@ -9,21 +9,23 @@ const absolute = segments.map((dir) => `/${dir}`);
 const relative = segments.filter((dir) => !dir.startsWith("/"));
 
 describe(userDirs, () => {
-  test.prop([absolute, fc.string()])(
-    "takes an absolute XDG_CONFIG_HOME as given",
-    (configHome, home) => {
-      expect(userDirs(configHome, home).configHome).toBe(configHome);
-    }
-  );
+  it("takes an absolute XDG_CONFIG_HOME as given", () => {
+    fc.assert(
+      fc.property(absolute, fc.string(), (configHome, home) => {
+        expect(userDirs(configHome, home).configHome).toBe(configHome);
+      })
+    );
+  });
 
-  test.prop([relative, fc.string()])(
-    "treats a relative or empty XDG_CONFIG_HOME as unset",
-    (configHome, home) => {
-      expect(userDirs(configHome, home)).toStrictEqual(
-        userDirs(undefined, home)
-      );
-    }
-  );
+  it("treats a relative or empty XDG_CONFIG_HOME as unset", () => {
+    fc.assert(
+      fc.property(relative, fc.string(), (configHome, home) => {
+        expect(userDirs(configHome, home)).toStrictEqual(
+          userDirs(undefined, home)
+        );
+      })
+    );
+  });
 
   it("puts config in ~/.config and executables in ~/.local/bin", () => {
     expect(userDirs(undefined, "/home/u")).toStrictEqual({
