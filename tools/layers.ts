@@ -67,6 +67,22 @@ const FORBIDDEN: Readonly<Partial<Record<Layer, Pattern[]>>> = {
 
 const PROCESS = "Only src/main.ts touches the process.";
 
+const CONSOLE =
+  "console writes past pacca's output, and stdout holds only the result.";
+
+const throughGlobalObject = (property: string, message: string) =>
+  ["global", "globalThis"].map((object) => ({ message, object, property }));
+
+const CONSOLE_PROPERTIES = throughGlobalObject("console", CONSOLE);
+
+const everySourceFile = {
+  files: ["**/src/**"],
+  rules: {
+    "no-console": "error",
+    "no-restricted-properties": ["error", ...CONSOLE_PROPERTIES],
+  },
+} satisfies OxlintOverride;
+
 const where = ({ file = "", layer }: Scope) => `src/${layer}/${file}`;
 
 const owns = (owner: Scope, scope: Scope) =>
@@ -87,6 +103,11 @@ const overrideFor = (scope: Scope) =>
     files: [`**/src/${scope.layer}/${scope.file ?? "**"}`],
     rules: {
       "no-restricted-globals": ["error", { message: PROCESS, name: "process" }],
+      "no-restricted-properties": [
+        "error",
+        ...throughGlobalObject("process", PROCESS),
+        ...CONSOLE_PROPERTIES,
+      ],
       "no-restricted-imports": [
         "error",
         {
@@ -102,9 +123,10 @@ const overrideFor = (scope: Scope) =>
     },
   }) satisfies OxlintOverride;
 
+// WARNING: keep this order. A later override replaces an earlier one's setting of the same rule.
 export const layerOverrides: OxlintOverride[] = [
+  everySourceFile,
   ...LAYERS.map((layer) => overrideFor({ layer })),
-  // WARNING: keep file overrides last. A later override replaces an earlier one's rule settings.
   ...OWNED.flatMap(({ owner }) =>
     owner.file === undefined ? [] : [overrideFor(owner)]
   ),
