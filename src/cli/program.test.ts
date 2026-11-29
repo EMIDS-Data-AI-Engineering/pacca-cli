@@ -5,6 +5,7 @@ import type { CommandName } from "../domain/commands.ts";
 import { PaccaError } from "../domain/problems.ts";
 import type { Problem } from "../domain/problems.ts";
 import type { SavedSettings } from "../domain/settings.ts";
+import type { WorkspaceLookup } from "../domain/workspace.ts";
 import { COMMANDS } from "./commands.ts";
 import type { Invocation } from "./commands.ts";
 import { createProgram, prepare } from "./program.ts";
@@ -37,33 +38,44 @@ const BROKEN_CONFIG = {
   reason: { kind: "not-json" },
 } satisfies Problem;
 
-const problemsOf = async (
+const IN_A_WORKSPACE: WorkspaceLookup = {
+  chosen: { dir: "/work", from: "enclosing", state: "workspace" },
+  cwd: "/work",
+};
+
+interface Given {
+  readonly configProblems?: readonly Problem[];
+  readonly env?: Readonly<Record<string, string>>;
+  readonly saved?: SavedSettings;
+  readonly workspace?: WorkspaceLookup;
+}
+
+const prepared = async (
   args: readonly string[],
-  env: Readonly<Record<string, string>> = {},
-  configProblems: readonly Problem[] = []
+  {
+    configProblems = [],
+    env = {},
+    saved = {},
+    workspace = IN_A_WORKSPACE,
+  }: Given = {}
 ) => {
   const [invocation] = await invocationsOf(args);
 
+  return prepare(invocation ?? expect.unreachable(), {
+    config: { problems: configProblems, saved },
+    env,
+    workspace,
+  });
+};
+
+const problemsOf = async (args: readonly string[], given: Given = {}) => {
   try {
-    prepare(invocation ?? expect.unreachable(), env, {
-      problems: configProblems,
-      saved: {},
-    });
+    await prepared(args, given);
   } catch (error) {
     return error instanceof PaccaError ? error.problems : [error];
   }
 
   return [];
-};
-
-const settingsOf = async (args: readonly string[], saved: SavedSettings) => {
-  const [invocation] = await invocationsOf(args);
-
-  return prepare(
-    invocation ?? expect.unreachable(),
-    {},
-    { problems: [], saved }
-  ).settings;
 };
 
 const ARGUMENTS: Readonly<Record<CommandName, readonly string[]>> = {
@@ -115,15 +127,14 @@ describe("preparing a run", () => {
 
   it("reports every bad argument, flag, and variable in one run", async () => {
     await expect(
-      problemsOf(
-        ["sync", "xyzzy", "--jobs", "0", "--use", "cortx-api=dev"],
-        {
+      problemsOf(["sync", "xyzzy", "--jobs", "0", "--use", "cortx-api=dev"], {
+        configProblems: [BROKEN_CONFIG],
+        env: {
           PACCA_BRANCH: "-x",
           PACCA_JOBS: "33",
           PACCA_SKIP_RUNNER_IMAGE: "yes",
         },
-        [BROKEN_CONFIG]
-      )
+      })
     ).resolves.toStrictEqual([
       { closest: null, code: "PACCA_UNKNOWN_REPO", name: "xyzzy" },
       {
@@ -169,14 +180,17 @@ describe("preparing a run", () => {
     "pacca $args runs with an invalid setting and an invalid config",
     async ({ args }) => {
       await expect(
-        problemsOf(args, { PACCA_JOBS: "0" }, [BROKEN_CONFIG])
+        problemsOf(args, {
+          configProblems: [BROKEN_CONFIG],
+          env: { PACCA_JOBS: "0" },
+        })
       ).resolves.toStrictEqual([]);
     }
   );
 
   it("pacca setup runs with an invalid config, which it replaces", async () => {
     await expect(
-      problemsOf(["setup"], {}, [BROKEN_CONFIG])
+      problemsOf(["setup"], { configProblems: [BROKEN_CONFIG] })
     ).resolves.toStrictEqual([]);
   });
 
@@ -186,14 +200,14 @@ describe("preparing a run", () => {
     { args: ["up", "--sync"] },
     { args: ["compose", "ps"] },
   ])("pacca $args stops on an invalid config", async ({ args }) => {
-    await expect(problemsOf(args, {}, [BROKEN_CONFIG])).resolves.toStrictEqual([
-      BROKEN_CONFIG,
-    ]);
+    await expect(
+      problemsOf(args, { configProblems: [BROKEN_CONFIG] })
+    ).resolves.toStrictEqual([BROKEN_CONFIG]);
   });
 
   it("takes the saved branch when no flag or variable gives one", async () => {
-    const settings = await settingsOf(["status"], {
-      branch: BranchSchema.parse("saved"),
+    const { settings } = await prepared(["status"], {
+      saved: { branch: BranchSchema.parse("saved") },
     });
 
     expect(settings.branch).toBe("saved");
@@ -205,9 +219,9 @@ describe("preparing a run", () => {
     { args: ["up"] },
     { args: ["up", "--sync"] },
   ])("pacca $args stops on an invalid setting", async ({ args }) => {
-    await expect(problemsOf(args, { PACCA_JOBS: "0" })).resolves.toHaveLength(
-      1
-    );
+    await expect(
+      problemsOf(args, { env: { PACCA_JOBS: "0" } })
+    ).resolves.toHaveLength(1);
   });
 
   it.each([
@@ -239,6 +253,70 @@ describe("preparing a run", () => {
         value: "cortex-api",
       },
     ]);
+  });
+
+  it.each([
+    { args: ["status"] },
+    { args: ["ps"] },
+    { args: ["logs", "backend"] },
+    { args: ["compose", "ps"] },
+    { args: ["up"] },
+    { args: ["link", "cortex-api", "dev"] },
+    { args: ["install"] },
+    { args: ["migrate"] },
+    { args: ["down"] },
+    { args: ["setup"] },
+  ])("pacca $args stops where there is no workspace", async ({ args }) => {
+    await expect(
+      problemsOf(args, { workspace: { chosen: null, cwd: "/home/u" } })
+    ).resolves.toStrictEqual([
+      {
+        chosen: null,
+        code: "PACCA_NO_WORKSPACE",
+        cwd: "/home/u",
+        mayMake: false,
+      },
+    ]);
+  });
+
+  it.each([{ args: ["doctor"] }, { args: ["setup", "--remove"] }])(
+    "pacca $args runs where there is no workspace",
+    async ({ args }) => {
+      await expect(
+        problemsOf(args, { workspace: { chosen: null, cwd: "/home/u" } })
+      ).resolves.toStrictEqual([]);
+    }
+  );
+
+  it.each([{ args: ["sync"] }, { args: ["up", "--sync"] }])(
+    "pacca $args may make a workspace only in a directory -C names",
+    async ({ args }) => {
+      const where = async (chosen: WorkspaceLookup["chosen"]) =>
+        await problemsOf(args, { workspace: { chosen, cwd: "/home/u" } });
+
+      await expect(
+        Promise.all([
+          where({ dir: "/new", from: "flag", state: "missing" }),
+          where(null),
+        ])
+      ).resolves.toStrictEqual([
+        [],
+        [
+          {
+            chosen: null,
+            code: "PACCA_NO_WORKSPACE",
+            cwd: "/home/u",
+            mayMake: true,
+          },
+        ],
+      ]);
+    }
+  );
+
+  it("returns the workspace it chose", async () => {
+    const { workspace } = await prepared(["status"]);
+
+    expect(workspace).toStrictEqual(IN_A_WORKSPACE.chosen);
   });
 
   it("checks setup's --branch and --fallback", async () => {

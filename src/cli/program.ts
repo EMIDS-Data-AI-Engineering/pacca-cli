@@ -5,6 +5,7 @@ import type { Host } from "../adapters/host.ts";
 import { watchPipes } from "../adapters/output.ts";
 import { readConfig } from "../adapters/saved.ts";
 import { hasColour, streamStyles } from "../adapters/terminal.ts";
+import { chooseWorkspace } from "../adapters/workspace.ts";
 import { createCatalog } from "../diagnostics/catalog.ts";
 import { describeProblem, envelopeError } from "../diagnostics/report.ts";
 import { NEEDS } from "../domain/commands.ts";
@@ -15,6 +16,8 @@ import type { Problem, Problems } from "../domain/problems.ts";
 import { parseRepoNames } from "../domain/repos.ts";
 import { readSettings } from "../domain/settings.ts";
 import type { Env, SavedSettings } from "../domain/settings.ts";
+import { workspaceProblems } from "../domain/workspace.ts";
+import type { WorkspaceLookup } from "../domain/workspace.ts";
 import {
   addCommands,
   VERSION_REQUESTED,
@@ -72,37 +75,64 @@ export const createProgram = (
 
 export const prepare = (
   { repos, settings, variant }: Invocation,
-  env: Env,
-  config: {
-    readonly problems: readonly Problem[];
-    readonly saved: SavedSettings;
+  {
+    config,
+    env,
+    workspace,
+  }: {
+    readonly config: {
+      readonly problems: readonly Problem[];
+      readonly saved: SavedSettings;
+    };
+    readonly env: Env;
+    readonly workspace: WorkspaceLookup;
   }
 ) => {
   const named = parseRepoNames(repos);
   const read = readSettings(settings, env, config.saved);
-  const { runsDespite } = NEEDS[variant];
+  const needs = NEEDS[variant];
 
   const [first, ...rest] = [
     ...named.problems,
     ...read.problems,
     ...config.problems,
-  ].filter(({ code }) => !runsDespite.some((despite) => despite === code));
+    ...workspaceProblems(needs.workspace, workspace),
+  ].filter(
+    ({ code }) => !needs.runsDespite.some((despite) => despite === code)
+  );
 
   if (first !== undefined) {
     throw new PaccaError([first, ...rest]);
   }
 
-  return { repos: named.names, settings: read.settings };
+  return {
+    repos: named.names,
+    settings: read.settings,
+    workspace: workspace.chosen,
+  };
 };
 
-const notBuilt = (env: Env) => async (invocation: Invocation) => {
-  prepare(invocation, env, await readConfig(env));
+const notBuilt =
+  (host: Pick<Host, "cwd" | "env">) => async (invocation: Invocation) => {
+    const config = await readConfig(host.env);
 
-  throw new Error(`\`pacca ${invocation.command}\` is not built yet`);
-};
+    const workspace = await chooseWorkspace({
+      cwd: host.cwd,
+      flag: invocation.globals.workspace,
+      saved: config.saved.workspace,
+      variable: host.env.PACCA_WORKSPACE,
+    });
+
+    prepare(invocation, { config, workspace, env: host.env });
+
+    throw new Error(`\`pacca ${invocation.command}\` is not built yet`);
+  };
 
 export const runCli = async (
-  host: Pick<Host, "args" | "env" | "setExitStatus" | "stderr" | "stdout">,
+  host: Pick<
+    Host,
+    "args" | "cwd" | "env" | "setExitStatus" | "stderr" | "stdout"
+  >,
   docsFile: URL
 ) => {
   watchPipes(host, () => {
@@ -121,7 +151,7 @@ export const runCli = async (
       stderr: host.stderr,
       stdout: host.stdout,
     },
-    notBuilt(host.env)
+    notBuilt(host)
   );
 
   const answer = ([first, ...rest]: Problems) => {

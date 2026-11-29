@@ -3,7 +3,11 @@ import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeSandbox, pacca, problemText } from "../support/helpers.ts";
+import {
+  makeWorkspaceSandbox,
+  pacca,
+  problemText,
+} from "../support/helpers.ts";
 
 const FIX = "fix it, or delete it and run `pacca setup` again";
 
@@ -13,7 +17,7 @@ const writeConfig = (file: string, text: string) => {
 };
 
 const brokenConfig = () => {
-  const sandbox = makeSandbox();
+  const sandbox = makeWorkspaceSandbox();
 
   writeConfig(
     sandbox.configFile,
@@ -103,7 +107,7 @@ describe("the config file", () => {
   });
 
   it("names a file that is not JSON, with the parser's error", () => {
-    const sandbox = makeSandbox();
+    const sandbox = makeWorkspaceSandbox();
 
     writeConfig(sandbox.configFile, '{"branch": "dev",}');
 
@@ -126,7 +130,7 @@ describe("the config file", () => {
   });
 
   it("names a file that cannot be read, with the reason", () => {
-    const sandbox = makeSandbox();
+    const sandbox = makeWorkspaceSandbox();
 
     mkdirSync(sandbox.configFile, { recursive: true });
 
@@ -161,7 +165,7 @@ describe("the config file", () => {
   ] as const)(
     "is read from $where when XDG_CONFIG_HOME is $given",
     ({ env, where }) => {
-      const sandbox = makeSandbox();
+      const sandbox = makeWorkspaceSandbox();
 
       const files = {
         XDG_CONFIG_HOME: sandbox.configFile,

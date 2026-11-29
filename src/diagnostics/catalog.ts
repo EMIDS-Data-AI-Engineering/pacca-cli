@@ -10,6 +10,7 @@ import type {
   SettingReason,
 } from "../domain/problems.ts";
 import { REPOS, shortName } from "../domain/repos.ts";
+import type { WorkspaceSource } from "../domain/workspace.ts";
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" });
 
@@ -53,6 +54,13 @@ const CONFIG_WHY: ConfigWhy = {
 
 const configWhy = <Kind extends ConfigReasonKind>(reason: ConfigReason<Kind>) =>
   CONFIG_WHY[reason.kind](reason);
+
+const WORKSPACE_SOURCE = {
+  enclosing: "the current directory or above",
+  flag: "-C",
+  saved: "the saved config",
+  variable: "PACCA_WORKSPACE",
+} as const satisfies Record<WorkspaceSource, string>;
 
 const didYouMean = (closest: string | null, rest: string) =>
   closest === null
@@ -107,6 +115,29 @@ export const ENTRIES: Entries = {
       return reason.kind === "repo"
         ? `${given} names no repository pacca knows`
         : `${given} is not ${EXPECTED[reason.kind]}`;
+    },
+  },
+  PACCA_NO_WORKSPACE: {
+    example: {
+      chosen: { dir: "/home/you/pacca", from: "flag", state: "other" },
+      code: "PACCA_NO_WORKSPACE",
+      cwd: "/home/you",
+      mayMake: false,
+    },
+    fix: ({ mayMake }) =>
+      mayMake
+        ? "name a directory with -C <dir> to make a workspace there, or run `pacca setup` inside a workspace to save it"
+        : "name a workspace with -C <dir>, or run `pacca setup` inside one to save it",
+    why: ({ chosen, cwd }) => {
+      if (chosen === null) {
+        return `no workspace at or above '${cwd}', and none was given or saved`;
+      }
+
+      const named = `'${chosen.dir}', from ${WORKSPACE_SOURCE[chosen.from]},`;
+
+      return chosen.state === "missing"
+        ? `${named} does not exist`
+        : `${named} is not a workspace: a workspace holds .pacca/checkouts/ or a clone of a repository in the table`;
     },
   },
   PACCA_UNEXPECTED: {

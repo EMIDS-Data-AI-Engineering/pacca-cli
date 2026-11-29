@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import pkg from "../../package.json" with { type: "json" };
-import { pacca } from "../support/helpers.ts";
+import { inWorkspace, pacca } from "../support/helpers.ts";
 
 const TOP_LEVEL_FIX = "run `pacca --help` to see the commands and options";
 
@@ -83,12 +83,10 @@ describe("--json", () => {
   });
 
   it("answers every unknown repository in one envelope", () => {
-    const { status, stdout } = pacca([
-      "--json",
-      "status",
-      "cortx-api",
-      "xyzzy",
-    ]);
+    const { status, stdout } = pacca(
+      ["--json", "status", "cortx-api", "xyzzy"],
+      inWorkspace()
+    );
 
     const envelope: unknown = JSON.parse(stdout);
 

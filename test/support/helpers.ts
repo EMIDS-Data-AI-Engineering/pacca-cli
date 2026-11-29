@@ -45,6 +45,16 @@ export const makeSandbox = () => {
 
 export type Sandbox = ReturnType<typeof makeSandbox>;
 
+export const makeWorkspaceSandbox = () => {
+  const sandbox = makeSandbox();
+
+  mkdirSync(path.join(sandbox.cwd, ".pacca", "checkouts"), { recursive: true });
+
+  return sandbox;
+};
+
+export const inWorkspace = () => ({ sandbox: makeWorkspaceSandbox() });
+
 export type Env = Readonly<Record<string, string | null>>;
 
 export interface Run {

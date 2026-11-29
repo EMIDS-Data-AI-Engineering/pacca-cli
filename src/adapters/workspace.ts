@@ -1,0 +1,121 @@
+import { stat } from "node:fs/promises";
+import path from "node:path";
+
+import { REPOS } from "../domain/repos.ts";
+import type { WorkspaceLookup } from "../domain/workspace.ts";
+import { hasErrorCode } from "../utils/node-error.ts";
+
+const statOf = async (file: string) => {
+  try {
+    return await stat(file);
+  } catch (error) {
+    if (hasErrorCode(error, "ENOENT") || hasErrorCode(error, "ENOTDIR")) {
+      return null;
+    }
+
+    throw error;
+  }
+};
+
+const exists = async (file: string) => (await statOf(file)) !== null;
+
+const holdsWorkspace = async (dir: string) => {
+  const checkouts = await statOf(path.join(dir, ".pacca", "checkouts"));
+
+  if (checkouts?.isDirectory() === true) {
+    return true;
+  }
+
+  const clones = await Promise.all(
+    REPOS.map(async (repo) => await exists(path.join(dir, repo, ".git")))
+  );
+
+  return clones.includes(true);
+};
+
+export const stateOf = async (dir: string) => {
+  const stats = await statOf(dir);
+
+  if (stats === null) {
+    return "missing" as const;
+  }
+
+  return stats.isDirectory() && (await holdsWorkspace(dir))
+    ? ("workspace" as const)
+    : ("other" as const);
+};
+
+const ancestorsOf = (dir: string) => {
+  const dirs = [dir];
+
+  for (
+    let parent = path.dirname(dir);
+    parent !== dirs.at(-1);
+    parent = path.dirname(parent)
+  ) {
+    dirs.push(parent);
+  }
+
+  return dirs;
+};
+
+const enclosingWorkspace = async (cwd: string) => {
+  for (const dir of ancestorsOf(cwd)) {
+    // oxlint-disable-next-line no-await-in-loop -- nearest first: the search stops at the first workspace it finds
+    if ((await stateOf(dir)) === "workspace") {
+      return dir;
+    }
+  }
+
+  return null;
+};
+
+const choose = async (
+  dir: string,
+  from: "flag" | "saved" | "variable",
+  cwd: string
+) => {
+  const resolved = path.resolve(cwd, dir);
+
+  return { from, dir: resolved, state: await stateOf(resolved) };
+};
+
+export const chooseWorkspace = async ({
+  cwd,
+  flag,
+  saved,
+  variable,
+}: {
+  readonly cwd: string;
+  readonly flag: string | null;
+  readonly saved?: string | undefined;
+  readonly variable?: string | undefined;
+}) => {
+  if (flag !== null) {
+    return {
+      chosen: await choose(flag, "flag", cwd),
+      cwd,
+    } satisfies WorkspaceLookup;
+  }
+
+  if (variable !== undefined && variable !== "") {
+    return {
+      chosen: await choose(variable, "variable", cwd),
+      cwd,
+    } satisfies WorkspaceLookup;
+  }
+
+  const enclosing = await enclosingWorkspace(cwd);
+
+  if (enclosing !== null) {
+    return {
+      chosen: { dir: enclosing, from: "enclosing", state: "workspace" },
+      cwd,
+    } satisfies WorkspaceLookup;
+  }
+
+  return {
+    chosen: saved === undefined ? null : await choose(saved, "saved", cwd),
+    cwd,
+  } satisfies WorkspaceLookup;
+};

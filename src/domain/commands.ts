@@ -1,4 +1,5 @@
 import type { ProblemCode } from "./problems.ts";
+import type { WorkspaceNeed } from "./workspace.ts";
 
 export const COMMAND_NAMES = [
   "status",
@@ -24,27 +25,31 @@ interface Needs {
     ProblemCode,
     "PACCA_INVALID_CONFIG" | "PACCA_INVALID_SETTING"
   >[];
+  readonly workspace: WorkspaceNeed;
 }
 
-const STOPS: Needs = { runsDespite: [] };
+const IN_WORKSPACE: Needs = { runsDespite: [], workspace: "needs" };
 
-const RUNS: Needs = {
+const MAKES_WORKSPACE: Needs = { runsDespite: [], workspace: "may-make" };
+
+const ANYWHERE: Needs = {
   runsDespite: ["PACCA_INVALID_CONFIG", "PACCA_INVALID_SETTING"],
+  workspace: "none",
 };
 
 export const NEEDS = {
-  compose: STOPS,
-  doctor: RUNS,
-  down: STOPS,
-  install: STOPS,
-  link: STOPS,
-  logs: STOPS,
-  migrate: STOPS,
-  ps: STOPS,
-  setup: { runsDespite: ["PACCA_INVALID_CONFIG"] },
-  "setup --remove": RUNS,
-  status: STOPS,
-  sync: STOPS,
-  up: STOPS,
-  "up --sync": STOPS,
+  compose: IN_WORKSPACE,
+  doctor: ANYWHERE,
+  down: IN_WORKSPACE,
+  install: IN_WORKSPACE,
+  link: IN_WORKSPACE,
+  logs: IN_WORKSPACE,
+  migrate: IN_WORKSPACE,
+  ps: IN_WORKSPACE,
+  setup: { runsDespite: ["PACCA_INVALID_CONFIG"], workspace: "needs" },
+  "setup --remove": ANYWHERE,
+  status: IN_WORKSPACE,
+  sync: MAKES_WORKSPACE,
+  up: IN_WORKSPACE,
+  "up --sync": MAKES_WORKSPACE,
 } as const satisfies Record<Variant, Needs>;

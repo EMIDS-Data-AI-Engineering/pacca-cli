@@ -28,6 +28,18 @@ Example:
 ╰▶ fix: set PACCA_JOBS to a whole number from 1 to 32, or unset it
 ```
 
+## PACCA_NO_WORKSPACE
+
+- Why: '/home/you/pacca', from -C, is not a workspace: a workspace holds .pacca/checkouts/ or a clone of a repository in the table
+- Fix: name a workspace with -C <dir>, or run `pacca setup` inside one to save it
+
+Example:
+
+```text
+[PACCA_NO_WORKSPACE] '/home/you/pacca', from -C, is not a workspace: a workspace holds .pacca/checkouts/ or a clone of a repository in the table
+╰▶ fix: name a workspace with -C <dir>, or run `pacca setup` inside one to save it
+```
+
 ## PACCA_UNEXPECTED
 
 - Why: pacca stopped on an error it did not expect

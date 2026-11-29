@@ -1,0 +1,41 @@
+export type WorkspaceSource = "enclosing" | "flag" | "saved" | "variable";
+
+export type WorkspaceState = "missing" | "other" | "workspace";
+
+export interface WorkspaceChoice {
+  readonly dir: string;
+  readonly from: WorkspaceSource;
+  readonly state: WorkspaceState;
+}
+
+export interface WorkspaceLookup {
+  readonly chosen: WorkspaceChoice | null;
+  readonly cwd: string;
+}
+
+export type WorkspaceNeed = "may-make" | "needs" | "none";
+
+const NAMED: ReadonlySet<WorkspaceSource> = new Set(["flag", "variable"]);
+
+const isMet = (need: WorkspaceNeed, chosen: WorkspaceChoice | null) => {
+  if (need === "none" || chosen?.state === "workspace") {
+    return true;
+  }
+
+  return need === "may-make" && chosen !== null && NAMED.has(chosen.from);
+};
+
+export const workspaceProblems = (
+  need: WorkspaceNeed,
+  { chosen, cwd }: WorkspaceLookup
+) =>
+  isMet(need, chosen)
+    ? []
+    : [
+        {
+          chosen,
+          cwd,
+          code: "PACCA_NO_WORKSPACE",
+          mayMake: need === "may-make",
+        } as const,
+      ];

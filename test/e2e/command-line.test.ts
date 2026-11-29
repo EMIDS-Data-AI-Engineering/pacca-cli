@@ -2,7 +2,12 @@ import { readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeSandbox, pacca, problemText } from "../support/helpers.ts";
+import {
+  inWorkspace,
+  makeWorkspaceSandbox,
+  pacca,
+  problemText,
+} from "../support/helpers.ts";
 
 const TOP_LEVEL_FIX = "run `pacca --help` to see the commands and options";
 
@@ -126,7 +131,7 @@ describe("usage errors", () => {
   ])(
     "pacca status $typed exits 2, suggests the closest repository, and lists them all",
     ({ fix, typed }) => {
-      expect(pacca(["status", typed])).toStrictEqual({
+      expect(pacca(["status", typed], inWorkspace())).toStrictEqual({
         status: 2,
         stderr: problemText(
           "PACCA_UNKNOWN_REPO",
@@ -143,20 +148,28 @@ describe("usage errors", () => {
     { args: ["install", "cortx-api"] },
     { args: ["link", "cortx-api", "dev"] },
     { args: ["up", "--sync", "--use", "cortx-api=dev"] },
-  ])("pacca $args exits 2 and creates nothing", ({ args }) => {
-    const sandbox = makeSandbox();
+  ])("pacca $args in a workspace exits 2 and creates nothing", ({ args }) => {
+    const sandbox = makeWorkspaceSandbox();
+
+    const files = () =>
+      [sandbox.cwd, sandbox.home, sandbox.configHome].flatMap((dir) =>
+        readdirSync(dir, { encoding: "utf-8", recursive: true })
+      );
+
+    const before = files();
     const { status } = pacca(args, { sandbox });
 
-    expect({
-      created: [sandbox.cwd, sandbox.home, sandbox.configHome].flatMap((dir) =>
-        readdirSync(dir, { encoding: "utf-8", recursive: true })
-      ),
-      status,
-    }).toStrictEqual({ created: [], status: 2 });
+    expect({ files: files(), status }).toStrictEqual({
+      files: before,
+      status: 2,
+    });
   });
 
   it("names every unknown repository in one run", () => {
-    const { status, stderr } = pacca(["status", "cortx-api", "xyzzy"]);
+    const { status, stderr } = pacca(
+      ["status", "cortx-api", "xyzzy"],
+      inWorkspace()
+    );
 
     expect({
       status,
@@ -173,9 +186,9 @@ describe("usage errors", () => {
   it("reports every bad setting in one run, before the command runs", () => {
     const env = { PACCA_JOBS: "0", PACCA_USE: "cortx-api=dev" };
 
-    const text = pacca(["status"], { env });
+    const text = pacca(["status"], { env, ...inWorkspace() });
 
-    const json = pacca(["--json", "status"], { env });
+    const json = pacca(["--json", "status"], { env, ...inWorkspace() });
 
     expect({
       json: json.stdout,
