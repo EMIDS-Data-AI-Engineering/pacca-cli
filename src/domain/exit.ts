@@ -18,3 +18,7 @@ export const EXIT_STATUSES = [
 ] as const;
 
 export type ExitStatus = (typeof EXIT_STATUSES)[number]["status"];
+
+export const EXIT_STATUS_BY_STOP = {
+  "stdout-closed": 141,
+} as const satisfies Record<string, ExitStatus>;

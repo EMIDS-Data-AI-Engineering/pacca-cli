@@ -2,8 +2,10 @@ import { Command, CommanderError } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
 import type { Host } from "../adapters/host.ts";
+import { onStdoutClosed } from "../adapters/output.ts";
 import { createCatalog } from "../diagnostics/catalog.ts";
 import { describeProblem } from "../diagnostics/report.ts";
+import { EXIT_STATUS_BY_STOP } from "../domain/exit.ts";
 import { EXIT_STATUS_BY_CODE } from "../domain/problems.ts";
 
 const HELP_WIDTH = 80;
@@ -29,6 +31,10 @@ export const runCli = async (
   host: Pick<Host, "args" | "setExitStatus" | "stderr" | "stdout">,
   docsFile: URL
 ) => {
+  onStdoutClosed(host.stdout, () => {
+    host.setExitStatus(EXIT_STATUS_BY_STOP["stdout-closed"]);
+  });
+
   try {
     await createProgram(host).parseAsync(host.args, { from: "user" });
   } catch (error) {
