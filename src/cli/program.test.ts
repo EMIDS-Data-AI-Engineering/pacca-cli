@@ -20,34 +20,64 @@ const runsOf = async (args: readonly string[]) => {
   return runs;
 };
 
-const TAKE_GLOBALS_ANYWHERE = COMMANDS.map(({ name }) => name).filter(
-  (name) => name !== "compose"
-);
+const ARGUMENTS: Readonly<Record<CommandName, readonly string[]>> = {
+  compose: ["ps"],
+  doctor: [],
+  down: [],
+  install: [],
+  link: ["cortex-api", "dev"],
+  logs: ["backend"],
+  migrate: [],
+  ps: [],
+  setup: [],
+  status: [],
+  sync: [],
+  up: [],
+};
+
+const TAKE_GLOBALS_ANYWHERE = Object.entries(ARGUMENTS)
+  .filter(([command]) => command !== "compose")
+  .map(([command, args]) => ({ args, command }));
+
+describe("the example in each command's help", () => {
+  it.each(
+    Object.entries(COMMANDS).map(([command, { example }]) => ({
+      command,
+      example,
+    }))
+  )("$example runs $command", async ({ command, example }) => {
+    const [, ...args] = example.split(" ");
+
+    const runs = await runsOf(args);
+
+    expect(runs.map((ran) => ran.command)).toStrictEqual([command]);
+  });
+});
 
 describe("global options", () => {
   it.each(TAKE_GLOBALS_ANYWHERE)(
-    "%s takes them before its name and after it",
-    async (command) => {
+    "$command takes them before its name and after it",
+    async ({ args, command }) => {
       const globals = { json: true, quiet: true, workspace: "dir" };
 
       await expect(
-        runsOf(["--json", "-q", "-C", "dir", command])
+        runsOf(["--json", "-q", "-C", "dir", command, ...args])
       ).resolves.toStrictEqual([{ command, globals }]);
       await expect(
-        runsOf([command, "--json", "-q", "-C", "dir"])
+        runsOf([command, ...args, "--json", "-q", "-C", "dir"])
       ).resolves.toStrictEqual([{ command, globals }]);
     }
   );
 
   it("compose takes them before its name", async () => {
-    await expect(runsOf(["-q", "-C", "dir", "compose"])).resolves.toStrictEqual(
-      [
-        {
-          command: "compose",
-          globals: { json: false, quiet: true, workspace: "dir" },
-        },
-      ]
-    );
+    await expect(
+      runsOf(["-q", "-C", "dir", "compose", "ps"])
+    ).resolves.toStrictEqual([
+      {
+        command: "compose",
+        globals: { json: false, quiet: true, workspace: "dir" },
+      },
+    ]);
   });
 
   it("are off when not given", async () => {

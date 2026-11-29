@@ -40,11 +40,23 @@ describe("--json", () => {
       message: "unknown option '--bogus'",
     },
     {
-      args: ["--json", "compose"],
+      args: ["--json", "compose", "ps"],
       command: "compose",
       fix: "run `pacca compose --help` to see how to use it",
       message:
         "option '--json' does not work with `compose`, which prints docker compose's own output",
+    },
+    {
+      args: ["logs", "backend", "--follow", "--json"],
+      command: "logs",
+      fix: "run `pacca logs --help` to see how to use it",
+      message: "option '--follow' cannot be used with option '--json'",
+    },
+    {
+      args: ["--json", "logs", "backend", "--follow"],
+      command: "logs",
+      fix: "run `pacca logs --help` to see how to use it",
+      message: "option '--follow' cannot be used with option '--json'",
     },
   ])(
     "pacca $args answers a usage error with one envelope on stdout and the error on stderr",

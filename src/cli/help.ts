@@ -21,3 +21,13 @@ export const TOP_LEVEL_EPILOGUE = [
   "",
   "Run `pacca help <command>` or `pacca <command> --help` for one command.",
 ].join("\n");
+
+export const commandEpilogue = (changes: readonly string[], example: string) =>
+  [
+    "",
+    styleTitle("What it changes:"),
+    ...changes.map((line) => `  ${line}`),
+    "",
+    styleTitle("Example:"),
+    `  ${example}`,
+  ].join("\n");

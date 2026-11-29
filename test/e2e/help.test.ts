@@ -97,6 +97,61 @@ describe("help", () => {
     }
   );
 
+  it.each(COMMANDS)(
+    "pacca %s --help gives a synopsis, a summary, what it changes, and an example",
+    (command) => {
+      const help = pacca([command, "--help"]).stdout.trimEnd();
+
+      const [usage, summary] = help.split("\n\n");
+
+      expect(usage).toMatch(new RegExp(`^Usage: pacca ${command} `, "u"));
+      expect(summary).toMatch(/^[a-z][^\n]+$/u);
+      expect(section(help, "What it changes:")?.length).toBeGreaterThan(0);
+      expect(section(help, "Example:")).toHaveLength(1);
+      expect(section(help, "Example:")?.[0]).toMatch(
+        new RegExp(`^  pacca ${command}( |$)`, "u")
+      );
+    }
+  );
+
+  it.each(COMMANDS)(
+    "pacca help %s prints the same help as pacca %s --help",
+    (command) => {
+      expect(pacca(["help", command])).toStrictEqual(
+        pacca([command, "--help"])
+      );
+    }
+  );
+
+  it("pacca up --help lists its own options, then the global ones", () => {
+    const help = pacca(["up", "--help"]).stdout;
+
+    const flags = (heading: string) =>
+      section(help, heading)
+        ?.filter((line) => line.startsWith("  -"))
+        .map((line) => line.trim().split(/[ ,]/u)[0]);
+
+    expect(
+      help
+        .split("\n")
+        .filter((line) => line === "Options:" || line === "Global options:")
+    ).toStrictEqual(["Options:", "Global options:"]);
+    expect([flags("Options:"), flags("Global options:")]).toStrictEqual([
+      ["--sync", "--use", "--jobs"],
+      ["-C", "--json", "-q", "--version", "-h"],
+    ]);
+  });
+
+  it("gives compose its own synopsis and no global options, since they go before its name", () => {
+    const help = pacca(["compose", "--help"]).stdout;
+
+    expect(help.split("\n", 1)[0]).toBe("Usage: pacca compose [--] <args...>");
+    expect(section(help, "Options:")).toStrictEqual([
+      "  -h, --help  show this help",
+    ]);
+    expect(help).not.toContain("Global options:");
+  });
+
   it("has no colour through a pipe", () => {
     expect(pacca(["--help"]).stdout).not.toContain("\u001B");
   });

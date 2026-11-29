@@ -41,7 +41,10 @@ export const createProgram = (
       .enablePositionalOptions()
       .exitOverride()
       .showSuggestionAfterError(false)
-      .configureHelp({ styleTitle })
+      .configureHelp({
+        styleTitle,
+        subcommandTerm: (command) => command.name(),
+      })
       .configureOutput({
         getErrHasColors: () => colours.stderr,
         getErrHelpWidth: () => HELP_WIDTH,

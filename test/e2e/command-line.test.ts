@@ -36,17 +36,53 @@ describe("usage errors", () => {
   );
 
   it.each([
-    { args: ["ps", "--bogus"], detail: "unknown option '--bogus'" },
-    { args: ["ps", "extra"], detail: "unexpected argument 'extra'" },
+    { args: ["--bogus"], command: "ps", detail: "unknown option '--bogus'" },
+    { args: ["extra"], command: "ps", detail: "unexpected argument 'extra'" },
     {
-      args: ["ps", "extra", "more"],
+      args: ["extra", "more"],
+      command: "ps",
       detail: "unexpected arguments 'extra' and 'more'",
     },
+    {
+      args: [],
+      command: "logs",
+      detail: "missing required argument 'service-or-repo'",
+    },
+    {
+      args: ["cortex-api"],
+      command: "link",
+      detail: "missing required argument 'branch'",
+    },
+    {
+      args: ["--remove", "--jobs", "2"],
+      command: "install",
+      detail: "option '--jobs <n>' cannot be used with option '--remove'",
+    },
+    {
+      args: ["--use", "cortex-api=dev"],
+      command: "up",
+      detail:
+        "option '--use <repo=branch>' cannot be used without option '--sync'",
+    },
+    {
+      args: ["--jobs", "2"],
+      command: "up",
+      detail: "option '--jobs <n>' cannot be used without option '--sync'",
+    },
+    {
+      args: ["--remove", "--branch", "dev"],
+      command: "setup",
+      detail:
+        "option '--remove' cannot be used with option '--branch <branch>'",
+    },
   ])(
-    "pacca $args exits 2 and points at the command's help",
-    ({ args, detail }) => {
-      expect(pacca(args)).toStrictEqual(
-        usageError(detail, "run `pacca ps --help` to see how to use it")
+    "pacca $command $args exits 2 and points at the command's help",
+    ({ args, command, detail }) => {
+      expect(pacca([command, ...args])).toStrictEqual(
+        usageError(
+          detail,
+          `run \`pacca ${command} --help\` to see how to use it`
+        )
       );
     }
   );
