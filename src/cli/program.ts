@@ -182,7 +182,7 @@ type Context = ReturnType<typeof prepare> & {
 };
 
 type Actions = {
-  readonly [Name in CommandName]?: (
+  readonly [Name in CommandName]: (
     context: Context,
     finish: Finish,
     request: RequestOf<Name>
@@ -311,10 +311,6 @@ const dispatch = async <Name extends CommandName>(
   finish: Finish
 ) => {
   const action: Actions[Name] = ACTIONS[invocation.command];
-
-  if (action === undefined) {
-    throw new Error(`\`pacca ${invocation.command}\` is not built yet`);
-  }
 
   await action(context, finish, invocation.request);
 };
