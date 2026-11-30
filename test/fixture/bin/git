@@ -3,13 +3,19 @@
 # test helper passes in PACCA_TEST_REAL_GIT. These variables change that:
 #
 #   PACCA_TEST_GIT_VERSION     answer `git --version` with this version
-#   PACCA_TEST_GIT_FAIL        fail this subcommand, as git does when it cannot
-#                              reach the remote
+#   PACCA_TEST_GIT_FAIL        fail these subcommands, separated by spaces, as
+#                              git does when it cannot reach the remote
 #   PACCA_TEST_GIT_FAIL_MATCH  fail only calls whose arguments hold this text
 #   PACCA_TEST_GIT_FAIL_TIMES  fail only the first this many of those calls,
 #                              counted with mkdir in PACCA_TEST_GIT_COUNT_DIR,
 #                              so that calls running at once agree
 #   PACCA_TEST_GIT_MESSAGE     print this on stderr in place of git's message
+#   PACCA_TEST_GIT_SLOW        make this subcommand nap for 30 seconds before it
+#                              runs. Once its traps are set, it writes its pid
+#                              to <state>/napping. It writes each SIGINT or
+#                              SIGTERM it gets to <state>/signals and exits 1.
+#   PACCA_TEST_GIT_IGNORE_TERM a napping call writes SIGTERM down and goes on
+#   PACCA_TEST_GIT_STATE       the directory that holds <state>
 
 if [ "$1" = "--version" ] && [ -n "$PACCA_TEST_GIT_VERSION" ]; then
   echo "git version $PACCA_TEST_GIT_VERSION"
@@ -49,7 +55,10 @@ counted() {
 
 fails() {
   [ -n "$PACCA_TEST_GIT_FAIL" ] || return 1
-  [ "$(subcommand "$@")" = "$PACCA_TEST_GIT_FAIL" ] || return 1
+  case " $PACCA_TEST_GIT_FAIL " in
+    *" $(subcommand "$@") "*) ;;
+    *) return 1 ;;
+  esac
 
   case " $* " in
     *"$PACCA_TEST_GIT_FAIL_MATCH"*) ;;
@@ -59,6 +68,32 @@ fails() {
   [ -n "$PACCA_TEST_GIT_FAIL_TIMES" ] || return 0
   counted
 }
+
+nap() {
+  [ -n "$PACCA_TEST_GIT_SLOW" ] || return 0
+  [ "$(subcommand "$@")" = "$PACCA_TEST_GIT_SLOW" ] || return 0
+
+  mkdir -p "$PACCA_TEST_GIT_STATE"
+  signals="$PACCA_TEST_GIT_STATE/signals"
+  trap 'echo INT >>"$signals"; exit 1' INT
+  if [ -n "$PACCA_TEST_GIT_IGNORE_TERM" ]; then
+    trap 'echo TERM >>"$signals"' TERM
+  else
+    trap 'echo TERM >>"$signals"; exit 1' TERM
+  fi
+  echo "$$" >"$PACCA_TEST_GIT_STATE/napping"
+
+  # A trap runs only once the command in front of it ends, so the nap is made
+  # of short sleeps.
+  rounds=0
+  while [ "$rounds" -lt 600 ]; do
+    sleep 0.05
+    rounds=$((rounds + 1))
+  done
+  trap - INT TERM
+}
+
+nap "$@"
 
 if fails "$@"; then
   echo "${PACCA_TEST_GIT_MESSAGE:-fatal: unable to access 'https://github.com/': Could not resolve host: github.com}" >&2

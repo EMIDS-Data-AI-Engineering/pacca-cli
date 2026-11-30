@@ -107,3 +107,11 @@ export type LogsResult = Result<{
     readonly lines: readonly string[];
   }[];
 }>;
+
+export type LinkResult = Result<{
+  readonly repo: RepoName;
+  readonly branch: Branch;
+  readonly checkout: string;
+  readonly link: string;
+  readonly previousLink: string | null;
+}>;

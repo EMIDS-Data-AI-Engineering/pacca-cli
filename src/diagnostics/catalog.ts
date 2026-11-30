@@ -1,8 +1,11 @@
 import { defineDiagnostics } from "nostics";
 import type { Diagnostic } from "nostics";
 
+import { BranchSchema } from "../domain/branch.ts";
 import { choiceOf, listOf, shellCommand } from "../domain/format.ts";
 import type {
+  CheckoutReason,
+  CheckoutReasonKind,
   LockUnusableReason,
   ComposeReason,
   ComposeReasonKind,
@@ -130,6 +133,56 @@ const LOCK_UNUSABLE = {
     readonly why: (lock: string) => string;
   }
 >;
+
+type NoCheckout = ProblemFields["PACCA_NO_CHECKOUT"];
+
+type CheckoutWhy = {
+  readonly [Kind in CheckoutReasonKind]: (
+    fields: NoCheckout,
+    reason: CheckoutReason<Kind>
+  ) => string;
+};
+
+const cloneOn = (on: string | null) =>
+  on === null ? "with no branch checked out" : `on '${on}'`;
+
+const CHECKOUT_WHY: CheckoutWhy = {
+  "clone-on": ({ branch, repo }, { on }) =>
+    `${repo} is a plain clone ${cloneOn(on)}, and \`pacca link\` can point it only at the branch it is on, not '${branch}'`,
+  "no-branch": ({ branch, repo }) =>
+    `${repo} has no branch '${branch}': neither a local branch nor origin/${branch} as of the last fetch`,
+  "no-clone": ({ dir, repo }) => `${repo} has no clone at '${dir}'`,
+  "worktree-gone": ({ branch, repo }, { locked, worktree }) =>
+    `${repo}'s worktree for '${branch}' at '${worktree}' is registered with git${locked ? " and locked" : ""}, but its directory is gone`,
+};
+
+const checkoutWhy = <Kind extends CheckoutReasonKind>(
+  fields: NoCheckout,
+  reason: CheckoutReason<Kind>
+) => CHECKOUT_WHY[reason.kind](fields, reason);
+
+const SYNC_DOES = {
+  "clone-on": "switches the clone to it",
+  "no-branch": "fetches it",
+  "no-clone": "clones the repository",
+} as const satisfies Record<
+  Exclude<CheckoutReasonKind, "worktree-gone">,
+  string
+>;
+
+const pruneIn = (dir: string) =>
+  shellCommand(["git", "-C", dir, "worktree", "prune"]);
+
+const goneWorktreeFix = (
+  dir: string,
+  { locked, worktree }: CheckoutReason<"worktree-gone">
+) =>
+  locked
+    ? `mount the drive or network share that holds '${worktree}', or, if it is gone for good, run \`${shellCommand(["git", "-C", dir, "worktree", "unlock", worktree])}\` and \`${pruneIn(dir)}\``
+    : `run \`${pruneIn(dir)}\``;
+
+const syncUsing = (repo: string, branch: string) =>
+  shellCommand(["pacca", "sync", repo, "--use", [repo, branch].join("=")]);
 
 type NamedKind = Exclude<ServiceReasonKind, "unknown">;
 
@@ -271,6 +324,16 @@ export const ENTRIES: Entries = {
         : `${given} is not ${EXPECTED[reason.kind]}`;
     },
   },
+  PACCA_LINK_BLOCKED: {
+    example: {
+      code: "PACCA_LINK_BLOCKED",
+      link: "/home/you/pacca/.pacca/checkouts/pacca-cortex-api",
+      variant: "link",
+    },
+    fix: ({ link, variant }) => `move '${link}' aside, ${again(variant)}`,
+    why: ({ link }) =>
+      `'${link}' is not a symlink, so pacca cannot point it at a checkout`,
+  },
   PACCA_LOCK_HELD: {
     example: {
       code: "PACCA_LOCK_HELD",
@@ -294,6 +357,21 @@ export const ENTRIES: Entries = {
     fix: ({ lock, reason, variant }) =>
       `${LOCK_UNUSABLE[reason].fix(lock)}, ${again(variant)}`,
     why: ({ lock, reason }) => LOCK_UNUSABLE[reason].why(lock),
+  },
+  PACCA_NO_CHECKOUT: {
+    example: {
+      branch: BranchSchema.parse("feature/login"),
+      code: "PACCA_NO_CHECKOUT",
+      dir: "/home/you/pacca/pacca-cortex-api",
+      reason: { kind: "no-branch" },
+      repo: "pacca-cortex-api",
+      variant: "link",
+    },
+    fix: ({ branch, dir, reason, repo, variant }) =>
+      reason.kind === "worktree-gone"
+        ? `${goneWorktreeFix(dir, reason)}, ${again(variant)}`
+        : `run \`${syncUsing(repo, branch)}\`, which ${SYNC_DOES[reason.kind]} and links it`,
+    why: (fields) => checkoutWhy(fields, fields.reason),
   },
   PACCA_NO_WORKSPACE: {
     example: {

@@ -3,7 +3,6 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,8 +10,7 @@ import path from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
-import { REPOS } from "../domain/repos.ts";
-import { chooseWorkspace, readLinks, stateOf } from "./workspace.ts";
+import { chooseWorkspace, stateOf } from "./workspace.ts";
 
 const makeRoot = () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "pacca-unit-")));
@@ -187,59 +185,5 @@ describe(chooseWorkspace, () => {
       from: "flag",
       state: "missing",
     });
-  });
-});
-
-describe(readLinks, () => {
-  it("reads each repository's link in table order: what it holds, and the checkout it leads to", async () => {
-    const workspace = makeDir(makeRoot(), "work");
-    const links = makeDir(workspace, ".pacca", "checkouts");
-    const elsewhere = makeDir(makeRoot(), "elsewhere");
-    const inside = makeDir(workspace, "pacca-cortex-api", "dev");
-
-    const link = (repo: string, target: string) => {
-      symlinkSync(target, path.join(links, repo));
-    };
-
-    link("pacca-cortex-api", "../../pacca-cortex-api/dev");
-    link("pacca-cortex-ui", elsewhere);
-    link("pacca-synapse-api", "../../pacca-synapse-api/gone");
-    makeDir(links, "pacca-synapse-ui");
-    link("pacca-requirements", makeFile(workspace, "file"));
-    link("pacca-agent-runner", "pacca-agent-runner");
-
-    const special = new Map([
-      [
-        "pacca-cortex-api",
-        { link: "../../pacca-cortex-api/dev", checkout: inside },
-      ],
-      ["pacca-cortex-ui", { link: elsewhere, checkout: elsewhere }],
-      [
-        "pacca-synapse-api",
-        { link: "../../pacca-synapse-api/gone", checkout: null },
-      ],
-      [
-        "pacca-requirements",
-        { link: path.join(workspace, "file"), checkout: null },
-      ],
-      ["pacca-agent-runner", { link: "pacca-agent-runner", checkout: null }],
-    ]);
-
-    await expect(readLinks(workspace)).resolves.toStrictEqual(
-      REPOS.map((repo) => ({
-        repo,
-        ...(special.get(repo) ?? { link: null, checkout: null }),
-      }))
-    );
-  });
-
-  it("reads no link in a workspace that has no .pacca/checkouts/", async () => {
-    const workspace = makeDir(makeRoot(), "work");
-
-    makeDir(workspace, "pacca-cortex-api", ".git");
-
-    await expect(readLinks(workspace)).resolves.toStrictEqual(
-      REPOS.map((repo) => ({ repo, link: null, checkout: null }))
-    );
   });
 });

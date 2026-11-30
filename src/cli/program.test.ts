@@ -377,10 +377,10 @@ describe("the logs request", () => {
     });
   });
 
-  it("gives every other command no request", async () => {
+  it("gives every command without a request of its own no request", async () => {
     const requests = await Promise.all(
       Object.entries(ARGUMENTS)
-        .filter(([command]) => command !== "logs")
+        .filter(([command]) => command !== "logs" && command !== "link")
         .map(async ([command, args]) => {
           const [invocation] = await invocationsOf([command, ...args]);
 
@@ -389,6 +389,24 @@ describe("the logs request", () => {
     );
 
     expect(requests.filter((request) => request !== null)).toStrictEqual([]);
+  });
+});
+
+describe("the link request", () => {
+  it("holds the branch, and passes the repository as typed", async () => {
+    const [invocation] = await invocationsOf([
+      "link",
+      "cortex-api",
+      "feature/x",
+    ]);
+
+    expect({
+      repos: invocation?.repos,
+      request: invocation?.request,
+    }).toStrictEqual({
+      repos: ["cortex-api"],
+      request: { branch: "feature/x" },
+    });
   });
 });
 

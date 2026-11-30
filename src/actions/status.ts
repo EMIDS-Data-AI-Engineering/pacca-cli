@@ -1,4 +1,4 @@
-import { createGit } from "../adapters/git.ts";
+import { createGit, showGitTails } from "../adapters/git.ts";
 import { readRepoStatus } from "../adapters/repo-status.ts";
 import type { Runner } from "../adapters/run.ts";
 import { workspaceFlag } from "../adapters/workspace.ts";
@@ -65,11 +65,7 @@ export const status = async ({
   };
 
   if (failure !== undefined && "problems" in failure) {
-    for (const problem of failure.problems) {
-      if (problem.code === "PACCA_GIT_FAILED") {
-        runner.showTail(problem.tail);
-      }
-    }
+    showGitTails(runner, failure.problems);
 
     return {
       problems: failure.problems,

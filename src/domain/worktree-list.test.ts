@@ -37,7 +37,12 @@ describe(parseWorktreeList, () => {
       ]
     );
 
-    const checkout = { head: SHA, kind: "checkout", prunable: false } as const;
+    const checkout = {
+      head: SHA,
+      kind: "checkout",
+      locked: false,
+      prunable: false,
+    } as const;
 
     expect(parseWorktreeList(output)).toStrictEqual([
       { kind: "bare", path: "/w/repo/.bare" },
@@ -46,7 +51,7 @@ describe(parseWorktreeList, () => {
       { ...checkout, branch: "feature/x", path: "/w/repo/feature_x" },
       { ...checkout, branch: "fresh", head: null, path: "/w/repo/fresh" },
       { ...checkout, branch: "gone", path: "/w/repo/gone", prunable: true },
-      { ...checkout, branch: "locked", path: "/w/repo/locked" },
+      { ...checkout, branch: "locked", locked: true, path: "/w/repo/locked" },
     ]);
   });
 
@@ -71,6 +76,7 @@ describe(parseWorktreeList, () => {
         branch: "dev",
         head: SHA,
         kind: "checkout",
+        locked: false,
         path: "/w/clone",
         prunable: false,
       },

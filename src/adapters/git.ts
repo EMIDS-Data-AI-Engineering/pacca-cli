@@ -1,8 +1,10 @@
 import path from "node:path";
 
+import type { Branch } from "../domain/branch.ts";
 import { parseCheckoutStatus } from "../domain/checkout-status.ts";
 import type { Variant } from "../domain/commands.ts";
 import { PaccaError } from "../domain/problems.ts";
+import type { Problem } from "../domain/problems.ts";
 import type { RepoName } from "../domain/repos.ts";
 import { parseWorktreeList } from "../domain/worktree-list.ts";
 import { exists } from "./files.ts";
@@ -47,6 +49,36 @@ export const createGit = (
   };
 
   return {
+    addWorktree: async (
+      repo: RepoName,
+      dir: string,
+      {
+        at,
+        branch,
+        from,
+      }: {
+        readonly at: string;
+        readonly branch: Branch;
+        readonly from: "local" | "origin";
+      }
+    ) => {
+      await git(
+        repo,
+        dir,
+        from === "local"
+          ? ["worktree", "add", "--quiet", at, branch]
+          : [
+              "worktree",
+              "add",
+              "--quiet",
+              "--track",
+              "-b",
+              branch,
+              at,
+              `origin/${branch}`,
+            ]
+      );
+    },
     checkoutOf: async (repo: RepoName, dir: string) => {
       const { commit, ...status } = parseCheckoutStatus(
         await git(repo, dir, ["status", "--porcelain=v2", "--branch", "-z"], {
@@ -71,6 +103,26 @@ export const createGit = (
 
       return bare.trim() === "true" ? ("bare" as const) : ("clone" as const);
     },
+    refsOf: async (repo: RepoName, dir: string, branch: Branch) => {
+      const local = `refs/heads/${branch}`;
+      const origin = `refs/remotes/origin/${branch}`;
+
+      const output = await git(repo, dir, [
+        "for-each-ref",
+        "--format=%(refname)",
+        local,
+        origin,
+      ]);
+
+      const listed = new Set(output.split("\n"));
+
+      return { local: listed.has(local), origin: listed.has(origin) };
+    },
+    topLevelOf: async (repo: RepoName, dir: string) => {
+      const output = await git(repo, dir, ["rev-parse", "--show-toplevel"]);
+
+      return output.replace(/\n$/u, "");
+    },
     worktreesOf: async (repo: RepoName, dir: string) =>
       parseWorktreeList(
         await git(repo, dir, ["worktree", "list", "--porcelain", "-z"])
@@ -79,3 +131,18 @@ export const createGit = (
 };
 
 export type Git = ReturnType<typeof createGit>;
+
+/**
+ * Prints each failed git call's last lines again, under `--quiet`, for the
+ * problems a command reports.
+ */
+export const showGitTails = (
+  runner: Pick<Runner, "showTail">,
+  problems: readonly Problem[]
+) => {
+  for (const problem of problems) {
+    if (problem.code === "PACCA_GIT_FAILED") {
+      runner.showTail(problem.tail);
+    }
+  }
+};

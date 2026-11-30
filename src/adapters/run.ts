@@ -88,6 +88,8 @@ const hasExited = ({ exitCode, signalCode }: ChildProcess) =>
  * child that ends never hands its result back, so that no step goes on and
  * nothing reports the stopped child as a failure. `idle` resolves once no
  * child runs, with the exit status of the last child that owned the terminal.
+ * A step that runs no child awaits `beforeStep` before it starts, so that it
+ * never starts after a stop either.
  */
 export const createChildren = () => {
   const running = new Map<ChildProcess, boolean>();
@@ -96,6 +98,11 @@ export const createChildren = () => {
   let terminalStatus: number | null = null;
 
   return {
+    beforeStep: async () => {
+      if (stopped) {
+        await haltForever();
+      }
+    },
     idle: async () => {
       if (running.size > 0) {
         await once(events, "idle");
@@ -242,9 +249,7 @@ export const createRunner = ({
         readonly stderr?: StderrMode;
       }
     ) => {
-      if (children.isStopped()) {
-        await haltForever();
-      }
+      await children.beforeStep();
 
       const file = await findOnPath(program, env.PATH);
 

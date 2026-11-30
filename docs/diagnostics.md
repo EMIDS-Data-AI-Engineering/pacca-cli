@@ -88,6 +88,18 @@ Example:
 ╰▶ fix: set PACCA_JOBS to a whole number from 1 to 32, or unset it
 ```
 
+## PACCA_LINK_BLOCKED
+
+- Why: '/home/you/pacca/.pacca/checkouts/pacca-cortex-api' is not a symlink, so pacca cannot point it at a checkout
+- Fix: move '/home/you/pacca/.pacca/checkouts/pacca-cortex-api' aside, then run `pacca link` again
+
+Example:
+
+```text
+[PACCA_LINK_BLOCKED] '/home/you/pacca/.pacca/checkouts/pacca-cortex-api' is not a symlink, so pacca cannot point it at a checkout
+╰▶ fix: move '/home/you/pacca/.pacca/checkouts/pacca-cortex-api' aside, then run `pacca link` again
+```
+
 ## PACCA_LOCK_HELD
 
 - Why: another pacca run, pid 48213, holds the workspace lock '/home/you/pacca/.pacca/lock'
@@ -110,6 +122,18 @@ Example:
 ```text
 [PACCA_LOCK_UNUSABLE] '/home/you/pacca/.pacca/lock' is not a directory, so it cannot be the workspace lock
 ╰▶ fix: move '/home/you/pacca/.pacca/lock' aside, then run `pacca up` again
+```
+
+## PACCA_NO_CHECKOUT
+
+- Why: pacca-cortex-api has no branch 'feature/login': neither a local branch nor origin/feature/login as of the last fetch
+- Fix: run `pacca sync pacca-cortex-api --use pacca-cortex-api=feature/login`, which fetches it and links it
+
+Example:
+
+```text
+[PACCA_NO_CHECKOUT] pacca-cortex-api has no branch 'feature/login': neither a local branch nor origin/feature/login as of the last fetch
+╰▶ fix: run `pacca sync pacca-cortex-api --use pacca-cortex-api=feature/login`, which fetches it and links it
 ```
 
 ## PACCA_NO_WORKSPACE

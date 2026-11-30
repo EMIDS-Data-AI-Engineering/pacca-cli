@@ -6,6 +6,10 @@ const DISJUNCTION = new Intl.ListFormat("en", { type: "disjunction" });
 
 export const choiceOf = (items: readonly string[]) => DISJUNCTION.format(items);
 
+/** Each text on a line of its own. */
+export const lines = (texts: readonly string[]) =>
+  texts.map((text) => `${text}\n`).join("");
+
 export const plural = (count: number, one: string, other: string) =>
   `${count} ${count === 1 ? one : other}`;
 

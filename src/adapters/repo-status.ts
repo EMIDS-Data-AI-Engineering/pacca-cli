@@ -5,7 +5,7 @@ import type { RepoName } from "../domain/repos.ts";
 import type { Checkout, RepoStatus, Worktree } from "../domain/results.ts";
 import { unlessGone } from "./files.ts";
 import type { Git } from "./git.ts";
-import { readLink } from "./workspace.ts";
+import { readLink } from "./links.ts";
 
 const realOf = async (dir: string) => await unlessGone(realpath(dir));
 

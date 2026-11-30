@@ -1,3 +1,4 @@
+import type { Branch } from "./branch.ts";
 import type { Variant } from "./commands.ts";
 import type { ExitStatus } from "./exit.ts";
 import type { RepoName } from "./repos.ts";
@@ -56,6 +57,24 @@ export type ComposeReason<Kind extends ComposeReasonKind = ComposeReasonKind> =
     readonly [K in Kind]: { readonly kind: K } & ComposeReasonFields[K];
   }[Kind];
 
+interface CheckoutReasonFields {
+  readonly "clone-on": { readonly on: string | null };
+  readonly "no-branch": NoFields;
+  readonly "no-clone": NoFields;
+  readonly "worktree-gone": {
+    readonly locked: boolean;
+    readonly worktree: string;
+  };
+}
+
+export type CheckoutReasonKind = keyof CheckoutReasonFields;
+
+export type CheckoutReason<
+  Kind extends CheckoutReasonKind = CheckoutReasonKind,
+> = {
+  readonly [K in Kind]: { readonly kind: K } & CheckoutReasonFields[K];
+}[Kind];
+
 interface ServiceReasonFields {
   readonly "no-service": { readonly repo: RepoName };
   readonly several: {
@@ -107,6 +126,10 @@ export interface ProblemFields {
     readonly reason: SettingReason;
     readonly value: string;
   };
+  readonly PACCA_LINK_BLOCKED: {
+    readonly link: string;
+    readonly variant: Variant;
+  };
   readonly PACCA_LOCK_HELD: {
     readonly holder: number | null;
     readonly lock: string;
@@ -115,6 +138,13 @@ export interface ProblemFields {
   readonly PACCA_LOCK_UNUSABLE: {
     readonly lock: string;
     readonly reason: LockUnusableReason;
+    readonly variant: Variant;
+  };
+  readonly PACCA_NO_CHECKOUT: {
+    readonly branch: Branch;
+    readonly dir: string;
+    readonly reason: CheckoutReason;
+    readonly repo: RepoName;
     readonly variant: Variant;
   };
   readonly PACCA_NO_WORKSPACE: {
@@ -163,8 +193,10 @@ export const EXIT_STATUS_BY_CODE = {
   PACCA_GIT_FAILED: 1,
   PACCA_INVALID_CONFIG: 2,
   PACCA_INVALID_SETTING: 2,
+  PACCA_LINK_BLOCKED: 1,
   PACCA_LOCK_HELD: 75,
   PACCA_LOCK_UNUSABLE: 1,
+  PACCA_NO_CHECKOUT: 1,
   PACCA_NO_WORKSPACE: 2,
   PACCA_TOOL_MISSING: 1,
   PACCA_UNEXPECTED: 1,

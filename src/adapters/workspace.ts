@@ -1,10 +1,9 @@
-import { lstat, readlink, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 
 import { REPOS } from "../domain/repos.ts";
-import type { RepoName } from "../domain/repos.ts";
 import type { WorkspaceLookup } from "../domain/workspace.ts";
-import { exists, statOf, unlessGone } from "./files.ts";
+import { exists, statOf } from "./files.ts";
 
 const holdsWorkspace = async (dir: string) => {
   const checkouts = await statOf(path.join(dir, ".pacca", "checkouts"));
@@ -106,36 +105,6 @@ export const chooseWorkspace = async ({
     cwd,
   } satisfies WorkspaceLookup;
 };
-
-const checkoutOf = async (link: string) => {
-  const real = await unlessGone(realpath(link), ["ENOENT", "ENOTDIR", "ELOOP"]);
-
-  if (real === null) {
-    return null;
-  }
-
-  const stats = await statOf(real);
-
-  return stats?.isDirectory() === true ? real : null;
-};
-
-export const readLink = async (workspace: string, repo: RepoName) => {
-  const file = path.join(workspace, ".pacca", "checkouts", repo);
-  const stats = await unlessGone(lstat(file));
-
-  if (stats?.isSymbolicLink() !== true) {
-    return { repo, link: null, checkout: null };
-  }
-
-  return {
-    repo,
-    link: await readlink(file),
-    checkout: await checkoutOf(file),
-  };
-};
-
-export const readLinks = async (workspace: string) =>
-  await Promise.all(REPOS.map(async (repo) => await readLink(workspace, repo)));
 
 export const workspaceFlag = async (
   workspace: string,

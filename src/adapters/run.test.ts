@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setImmediate } from "node:timers/promises";
 
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
@@ -346,6 +347,25 @@ describe(createRunner, () => {
       await expect(running).rejects.toHaveProperty("cause.code", cause);
     }
   );
+});
+
+describe(createChildren, () => {
+  it("lets a step that runs no child start before a stop, and never once a stop has begun", async () => {
+    const children = createChildren();
+    const started: string[] = [];
+
+    const step = async (name: string) => {
+      await children.beforeStep();
+      started.push(name);
+    };
+
+    await step("before");
+    children.stop();
+    void step("after");
+    await setImmediate();
+
+    expect(started).toStrictEqual(["before"]);
+  });
 });
 
 describe(findOnPath, () => {

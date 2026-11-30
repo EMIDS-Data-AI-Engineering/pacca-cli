@@ -83,6 +83,20 @@ describe("the git stub", () => {
     ).toBe(0);
   });
 
+  it.each([
+    { fail: "fetch ls-remote", status: 128 },
+    { fail: "fetch ls", status: 0 },
+  ])(
+    "fails each of several subcommands separated by spaces, and only a whole one: $fail",
+    ({ fail, status }) => {
+      expect(
+        git(["ls-remote", urlOf("pacca-cortex-api")], {
+          PACCA_TEST_GIT_FAIL: fail,
+        }).status
+      ).toBe(status);
+    }
+  );
+
   it("fails only the calls whose arguments hold the text it is given", () => {
     const env = {
       PACCA_TEST_GIT_FAIL: "ls-remote",

@@ -1,8 +1,8 @@
 import { openStack } from "../adapters/compose.ts";
 import { OLDEST_COMPOSE, readDocker } from "../adapters/docker.ts";
+import { readLinks } from "../adapters/links.ts";
 import { readLock } from "../adapters/lock.ts";
 import type { Runner } from "../adapters/run.ts";
-import { readLinks } from "../adapters/workspace.ts";
 import { explain } from "../diagnostics/catalog.ts";
 import type { Tolerable } from "../domain/commands.ts";
 import { listOf } from "../domain/format.ts";

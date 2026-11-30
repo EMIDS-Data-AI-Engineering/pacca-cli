@@ -60,6 +60,18 @@ describe("usage errors", () => {
       detail: "missing required argument 'branch'",
     },
     {
+      args: ["cortex-api", "--", "-x"],
+      command: "link",
+      detail:
+        "command-argument value '-x' is invalid for argument 'branch'. It must be a valid branch name",
+    },
+    {
+      args: ["cortex-api", "a..b"],
+      command: "link",
+      detail:
+        "command-argument value 'a..b' is invalid for argument 'branch'. It must be a valid branch name",
+    },
+    {
       args: ["--remove", "--jobs", "2"],
       command: "install",
       detail: "option '--jobs <n>' cannot be used with option '--remove'",

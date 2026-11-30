@@ -1,58 +1,16 @@
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
-
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { dockerCalls } from "../support/calls.ts";
 import { startPacca } from "../support/helpers.ts";
-import type { Env, Sandbox } from "../support/helpers.ts";
+import type { Env } from "../support/helpers.ts";
+import {
+  isRunning,
+  napping,
+  readState,
+  STOPPING,
+  WAITING,
+} from "../support/naps.ts";
 import { makeStack } from "../support/stack.ts";
-
-const STOPPING =
-  "Stopping git and docker. Press Ctrl-C again to exit at once.\n";
-
-const WAITING = { interval: 20, timeout: 10_000 };
-
-const stateFile = ({ root }: Sandbox, name: string) =>
-  path.join(root, "docker", name);
-
-const readState = (sandbox: Sandbox, name: string) => {
-  const file = stateFile(sandbox, name);
-
-  return existsSync(file) ? readFileSync(file, "utf-8") : "";
-};
-
-const isRunning = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-
-    return true;
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ESRCH") {
-      return false;
-    }
-
-    throw error;
-  }
-};
-
-const napping = async (sandbox: Sandbox) => {
-  const pid = await vi.waitFor(() => {
-    const text = readState(sandbox, "napping");
-
-    expect(text).toMatch(/^\d+\n$/u);
-
-    return Number(text);
-  }, WAITING);
-
-  onTestFinished(() => {
-    if (isRunning(pid)) {
-      process.kill(pid, "SIGKILL");
-    }
-  });
-
-  return pid;
-};
 
 const slow = (subcommand: string, more: Env = {}) => ({
   ...more,
@@ -73,7 +31,7 @@ describe("a stop signal", () => {
         env: slow("ps"),
       });
 
-      const pid = await napping(sandbox);
+      const pid = await napping(sandbox, "docker");
 
       child.kill(signal);
 
@@ -82,7 +40,7 @@ describe("a stop signal", () => {
       expect({
         ...run,
         running: isRunning(pid),
-        signals: readState(sandbox, "signals"),
+        signals: readState(sandbox, "docker", "signals"),
       }).toStrictEqual({
         status,
         running: false,
@@ -101,7 +59,7 @@ describe("a stop signal", () => {
       env: slow("ps"),
     });
 
-    await napping(sandbox);
+    await napping(sandbox, "docker");
     child.kill("SIGINT");
 
     await expect(finished).resolves.toStrictEqual({
@@ -119,12 +77,12 @@ describe("a stop signal", () => {
       env: slow("ps", { PACCA_TEST_DOCKER_IGNORE_TERM: "1" }),
     });
 
-    const pid = await napping(sandbox);
+    const pid = await napping(sandbox, "docker");
 
     child.kill("SIGINT");
 
     await vi.waitFor(() => {
-      expect(readState(sandbox, "signals")).toBe("TERM\n");
+      expect(readState(sandbox, "docker", "signals")).toBe("TERM\n");
     }, WAITING);
 
     const waiting = {
@@ -156,7 +114,7 @@ describe("a stop signal", () => {
       env: slow("config"),
     });
 
-    await napping(sandbox);
+    await napping(sandbox, "docker");
     child.kill("SIGINT");
 
     const { status } = await finished;
@@ -178,7 +136,7 @@ describe("a stop signal while the child owns the terminal", () => {
       { detached: true }
     );
 
-    await napping(sandbox);
+    await napping(sandbox, "docker");
 
     if (child.pid === undefined) {
       throw new Error("pacca did not start");
@@ -191,7 +149,7 @@ describe("a stop signal while the child owns the terminal", () => {
     expect({
       status,
       stderr,
-      signals: readState(sandbox, "signals"),
+      signals: readState(sandbox, "docker", "signals"),
     }).toStrictEqual({ signals: "INT\n", status: 1, stderr: "" });
   });
 
@@ -203,7 +161,7 @@ describe("a stop signal while the child owns the terminal", () => {
       env: slow("logs"),
     });
 
-    await napping(sandbox);
+    await napping(sandbox, "docker");
     child.kill("SIGTERM");
 
     const { status, stderr } = await finished;
@@ -211,7 +169,7 @@ describe("a stop signal while the child owns the terminal", () => {
     expect({
       status,
       stderr,
-      signals: readState(sandbox, "signals"),
+      signals: readState(sandbox, "docker", "signals"),
     }).toStrictEqual({ signals: "TERM\n", status: 1, stderr: "" });
   });
 
@@ -223,7 +181,7 @@ describe("a stop signal while the child owns the terminal", () => {
       env: slow("logs"),
     });
 
-    const pid = await napping(sandbox);
+    const pid = await napping(sandbox, "docker");
 
     child.stdout.destroy();
 
@@ -233,7 +191,7 @@ describe("a stop signal while the child owns the terminal", () => {
       status,
       stderr,
       running: isRunning(pid),
-      signals: readState(sandbox, "signals"),
+      signals: readState(sandbox, "docker", "signals"),
     }).toStrictEqual({
       running: false,
       signals: "TERM\n",

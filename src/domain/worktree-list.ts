@@ -5,6 +5,7 @@ export type ListedWorktree =
       readonly path: string;
       readonly head: string | null;
       readonly branch: string | null;
+      readonly locked: boolean;
       readonly prunable: boolean;
     };
 
@@ -60,6 +61,7 @@ const worktreeOf = (record: readonly string[]) => {
     kind: "checkout",
     head: head === null || NO_COMMIT.test(head) ? null : head,
     branch: branchOf(attributes.get("branch")),
+    locked: attributes.has("locked"),
     prunable: attributes.has("prunable"),
   } satisfies ListedWorktree;
 };

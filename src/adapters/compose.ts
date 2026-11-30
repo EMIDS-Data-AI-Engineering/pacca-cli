@@ -13,8 +13,8 @@ import { parseStack } from "../domain/stack.ts";
 import type { Checkouts } from "../domain/stack.ts";
 import { composePlugin, daemonAnswers } from "./docker.ts";
 import { statOf, unlessGone } from "./files.ts";
+import { readLinks } from "./links.ts";
 import type { Runner } from "./run.ts";
-import { readLinks } from "./workspace.ts";
 
 const COMPOSE_FILE = "docker-compose.yml";
 

@@ -2,6 +2,7 @@ import {
   alignRows,
   cell,
   EMPTY_CELL,
+  lines,
   listOf,
   plural,
   shellCommand,
@@ -96,9 +97,6 @@ const rowsOf = (status: RepoStatus, defaultBranch: string, styles: Styles) => {
     })),
   ];
 };
-
-const lines = (texts: readonly string[]) =>
-  texts.map((text) => `${text}\n`).join("");
 
 export const renderStatusRows = (
   { branch, repos }: Pick<StatusResult, "branch" | "repos">,

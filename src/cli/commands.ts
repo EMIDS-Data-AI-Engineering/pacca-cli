@@ -6,8 +6,10 @@ import {
 import type { Command, OptionValues } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
+import { BranchSchema } from "../domain/branch.ts";
 import { COMMAND_NAMES } from "../domain/commands.ts";
 import type { CommandName, Variant } from "../domain/commands.ts";
+import type { LinkRequest } from "../domain/link.ts";
 import { DEFAULT_TAIL, parseTail } from "../domain/logs.ts";
 import type { LogsRequest } from "../domain/logs.ts";
 import { PaccaError } from "../domain/problems.ts";
@@ -147,6 +149,7 @@ export interface Globals {
 }
 
 interface Payloads {
+  readonly link: LinkRequest;
   readonly logs: LogsRequest;
 }
 
@@ -229,6 +232,16 @@ const collect = (value: string, previous?: readonly string[]) => [
   ...(previous ?? []),
   value,
 ];
+
+const branchOf = (text: string) => {
+  const branch = BranchSchema.safeParse(text);
+
+  if (!branch.success) {
+    throw new InvalidArgumentError("It must be a valid branch name");
+  }
+
+  return branch.data;
+};
 
 const tailOf = (text: string) => {
   const tail = parseTail(text);
@@ -366,11 +379,15 @@ export const addCommands = (
   const link = withGlobalOptions(
     entry("link")
       .argument("<repo>", "the repository whose link to point")
-      .argument("<branch>", "the branch whose checkout the link points at")
+      .argument(
+        "<branch>",
+        "the branch whose checkout the link points at",
+        branchOf
+      )
   );
 
-  link.action(async (repo) => {
-    await invoke(link, { command: "link", request: null, repos: [repo] });
+  link.action(async (repo, branch) => {
+    await invoke(link, { command: "link", repos: [repo], request: { branch } });
   });
 
   const install = withGlobalOptions(

@@ -2,6 +2,7 @@ import { Command, CommanderError } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
 import { doctor } from "../actions/doctor.ts";
+import { link } from "../actions/link.ts";
 import { readLogs, showLogs } from "../actions/logs.ts";
 import { ps } from "../actions/ps.ts";
 import { status } from "../actions/status.ts";
@@ -23,6 +24,7 @@ import { renderDoctor } from "../domain/doctor-view.ts";
 import { failed, renderEnvelope, succeeded } from "../domain/envelope.ts";
 import type { Json } from "../domain/envelope.ts";
 import { noteLine } from "../domain/lines.ts";
+import { renderLink } from "../domain/link-view.ts";
 import { clearedText } from "../domain/lock.ts";
 import { exitStatusOf, PaccaError } from "../domain/problems.ts";
 import type { Problem, Problems } from "../domain/problems.ts";
@@ -144,10 +146,13 @@ type Finish = <Result extends Json>(
 ) => void;
 
 type Context = ReturnType<typeof prepare> & {
+  readonly beforeStep: () => Promise<void>;
   readonly config: Awaited<ReturnType<typeof readConfig>>;
   readonly isAlive: (pid: number) => boolean;
   readonly json: boolean;
+  readonly pid: number;
   readonly runner: Runner;
+  readonly say: (line: (styles: Styles) => string) => void;
   readonly toStdout: (text: string) => void;
 };
 
@@ -166,6 +171,17 @@ const ACTIONS: Actions = {
     finish(
       { ...(await doctor(context)), resultOnFailure: "keep" },
       renderDoctor
+    );
+  },
+  link: async (context, finish, request) => {
+    const { pacca, ...outcome } = await link({ ...context, request });
+
+    finish({ ...outcome, resultOnFailure: "leave-out" }, (result, styles) =>
+      renderLink(
+        result,
+        { pacca, defaultBranch: context.settings.branch },
+        styles
+      )
     );
   },
   logs: async (context, finish, request) => {
@@ -243,6 +259,12 @@ const execute =
 
     const isAlive = aliveBy(host.kill);
 
+    const say = (line: (styles: Styles) => string) => {
+      if (!invocation.globals.quiet) {
+        host.stderr.write(line(streamStyles(host.env, host.stderr)));
+      }
+    };
+
     const lock =
       NEEDS[invocation.variant].lock === "takes" &&
       prepared.workspace.chosen?.state === "workspace"
@@ -258,10 +280,10 @@ const execute =
       stopper.hold(lock);
     }
 
-    if (lock !== null && lock.cleared !== null && !invocation.globals.quiet) {
-      host.stderr.write(
-        noteLine(clearedText(lock.cleared), streamStyles(host.env, host.stderr))
-      );
+    const cleared = lock?.cleared ?? null;
+
+    if (cleared !== null) {
+      say((styles) => noteLine(clearedText(cleared), styles));
     }
 
     try {
@@ -272,8 +294,11 @@ const execute =
           config,
           isAlive,
           runner,
+          say,
           toStdout,
+          beforeStep: children.beforeStep,
           json: invocation.globals.json,
+          pid: host.pid,
         },
         finish
       );

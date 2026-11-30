@@ -179,6 +179,7 @@ export const processOptions = ({
       PACCA_GITHUB_ORG: TEST_ORG,
       PACCA_TEST_DOCKER_LOG: dockerLog(sandbox),
       PACCA_TEST_DOCKER_STATE: path.join(sandbox.root, "docker"),
+      PACCA_TEST_GIT_STATE: path.join(sandbox.root, "git"),
       PACCA_TEST_GIT_VERSION: GIT_VERSION,
       PACCA_TEST_REAL_GIT: REAL_GIT,
       PATH: [FIXTURE_BIN, process.env.PATH ?? ""].join(path.delimiter),
