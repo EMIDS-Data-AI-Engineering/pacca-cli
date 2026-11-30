@@ -39,7 +39,10 @@ const EXPECTED = {
   pair: "repo=branch",
   "pair-branch": "repo=branch with a valid branch name",
   "zero-or-one": "'0' or '1'",
-} as const satisfies Record<Exclude<SettingReason["kind"], "repo">, string>;
+} as const satisfies Record<
+  Exclude<SettingReason["kind"], "not-named" | "repo">,
+  string
+>;
 
 const EXPECTED_IN_CONFIG = {
   "absolute-path": "an absolute path",
@@ -312,6 +315,10 @@ export const ENTRIES: Entries = {
         return reposFix(reason.closest);
       }
 
+      if (reason.kind === "not-named") {
+        return `name ${reason.repo} as well, or leave out that ${name}`;
+      }
+
       return from === "variable"
         ? `set ${name} to ${EXPECTED[reason.kind]}, or unset it`
         : `give ${name} ${EXPECTED[reason.kind]}`;
@@ -319,8 +326,12 @@ export const ENTRIES: Entries = {
     why: ({ from, name, reason, value }) => {
       const given = `${from === "variable" ? "variable " : ""}${name} '${value}'`;
 
-      return reason.kind === "repo"
-        ? `${given} names no repository pacca knows`
+      if (reason.kind === "repo") {
+        return `${given} names no repository pacca knows`;
+      }
+
+      return reason.kind === "not-named"
+        ? `${given} is for ${reason.repo}, which is not among the repositories named`
         : `${given} is not ${EXPECTED[reason.kind]}`;
     },
   },

@@ -107,7 +107,7 @@ export const prepare = (
   }
 ) => {
   const named = parseRepoNames(repos);
-  const read = readSettings(settings, env, config.saved);
+  const read = readSettings(settings, env, config.saved, named.names);
   const needs = NEEDS[variant];
 
   const problems = [

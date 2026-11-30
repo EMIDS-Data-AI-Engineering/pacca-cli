@@ -15,6 +15,7 @@ export type SettingReason =
   | { readonly kind: "jobs" }
   | { readonly kind: "pair" }
   | { readonly kind: "pair-branch" }
+  | { readonly kind: "not-named"; readonly repo: RepoName }
   | { readonly closest: string | null; readonly kind: "repo" }
   | { readonly kind: "zero-or-one" };
 

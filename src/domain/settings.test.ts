@@ -240,6 +240,42 @@ describe("--use and PACCA_USE", () => {
     ]);
   });
 
+  it("keeps only the pins for the repositories named, and refuses a --use for another", () => {
+    expect(
+      readSettings(
+        flags({ use: ["cortex-ui=feature/ui", "cortex-api=feature/api"] }),
+        { PACCA_USE: "synapse-ui=feature/syn cortex-api=feature/env" },
+        NOTHING_SAVED,
+        ["pacca-cortex-api"]
+      )
+    ).toMatchObject({
+      problems: [
+        {
+          code: "PACCA_INVALID_SETTING",
+          from: "flag",
+          name: "--use",
+          reason: { kind: "not-named", repo: "pacca-cortex-ui" },
+          value: "cortex-ui=feature/ui",
+        },
+      ],
+      settings: { use: new Map([["pacca-cortex-api", "feature/api"]]) },
+    });
+  });
+
+  it("keeps a PACCA_USE pin for a named repository that no --use pins", () => {
+    expect(
+      readSettings(
+        NO_FLAGS,
+        { PACCA_USE: "cortex-api=feature/env" },
+        NOTHING_SAVED,
+        ["pacca-cortex-api", "pacca-cortex-ui"]
+      )
+    ).toMatchObject({
+      problems: [],
+      settings: { use: new Map([["pacca-cortex-api", "feature/env"]]) },
+    });
+  });
+
   it("splits a pair at its first '='", () => {
     expect(
       readSettings(flags({ use: ["cortex-api=a=b"] }), {}, NOTHING_SAVED)

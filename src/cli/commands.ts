@@ -177,6 +177,14 @@ const SHOW_HELP = "show this help";
 const JOBS = "--jobs <n>";
 const USE = "--use <repo=branch>";
 
+const dirOf = (text: string) => {
+  if (text === "") {
+    throw new InvalidArgumentError("It must name a directory");
+  }
+
+  return text;
+};
+
 export const withGlobalOptions = <
   Args extends unknown[],
   Opts extends OptionValues,
@@ -186,7 +194,7 @@ export const withGlobalOptions = <
 ) =>
   command
     .optionsGroup("Global options:")
-    .option("-C, --workspace <dir>", "use the workspace in <dir>")
+    .option("-C, --workspace <dir>", "use the workspace in <dir>", dirOf)
     .option("--json", "print the result as one JSON document")
     .option("-q, --quiet", "leave out step headers, notes, and child output")
     .option("--version", "print pacca's version")

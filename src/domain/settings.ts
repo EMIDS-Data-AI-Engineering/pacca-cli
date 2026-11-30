@@ -130,19 +130,27 @@ const parsePair = (given: Given) => {
     : { problem: invalid(given, { kind: "pair-branch" }) };
 };
 
-const readUse = (given: readonly Given[]) => {
-  const parsed = given.map((pair) => parsePair(pair));
+const readUse = (given: readonly Given[], named: readonly RepoName[]) => {
+  const problems: Problem<"PACCA_INVALID_SETTING">[] = [];
+  const pins = new Map<RepoName, Branch>();
 
-  return {
-    problems: parsed.flatMap((result) =>
-      result.problem === undefined ? [] : [result.problem]
-    ),
-    value: new Map<RepoName, Branch>(
-      parsed.flatMap((result) =>
-        result.pair === undefined ? [] : [result.pair]
-      )
-    ),
-  };
+  for (const pair of given) {
+    const result = parsePair(pair);
+
+    if (result.problem === undefined) {
+      const [repo, branch] = result.pair;
+
+      if (named.length === 0 || named.includes(repo)) {
+        pins.set(repo, branch);
+      } else if (pair.from === "flag") {
+        problems.push(invalid(pair, { kind: "not-named", repo }));
+      }
+    } else {
+      problems.push(result.problem);
+    }
+  }
+
+  return { problems, value: pins };
 };
 
 const flag = (name: string, value: string | null) =>
@@ -151,7 +159,8 @@ const flag = (name: string, value: string | null) =>
 export const readSettings = (
   flags: SettingFlags,
   env: Env,
-  saved: SavedSettings
+  saved: SavedSettings,
+  named: readonly RepoName[] = []
 ) => {
   const variable = (name: VariableName) => {
     const value = env[name];
@@ -207,17 +216,20 @@ export const readSettings = (
     ComposeProjectSchema.parse(VARIABLES.COMPOSE_PROJECT_NAME.default)
   );
 
-  const use = readUse([
-    ...(env.PACCA_USE ?? "")
-      .split(/\s+/u)
-      .filter((pair) => pair !== "")
-      .map(
-        (value) => ({ from: "variable", name: "PACCA_USE", value }) as const
+  const use = readUse(
+    [
+      ...(env.PACCA_USE ?? "")
+        .split(/\s+/u)
+        .filter((pair) => pair !== "")
+        .map(
+          (value) => ({ from: "variable", name: "PACCA_USE", value }) as const
+        ),
+      ...flags.use.map(
+        (value) => ({ from: "flag", name: "--use", value }) as const
       ),
-    ...flags.use.map(
-      (value) => ({ from: "flag", name: "--use", value }) as const
-    ),
-  ]);
+    ],
+    named
+  );
 
   return {
     problems: [

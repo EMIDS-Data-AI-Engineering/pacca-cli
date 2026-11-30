@@ -28,6 +28,11 @@ describe("usage errors", () => {
       args: ["-C"],
       detail: "option '-C, --workspace <dir>' argument missing",
     },
+    {
+      args: ["-C", "", "status"],
+      detail:
+        "option '-C, --workspace <dir>' argument '' is invalid. It must name a directory",
+    },
   ])(
     "pacca $args exits 2 and points at the top-level help",
     ({ args, detail }) => {
@@ -180,6 +185,33 @@ describe("usage errors", () => {
     expect({ files: files(), status }).toStrictEqual({
       files: before,
       status: 2,
+    });
+  });
+
+  it("refuses an empty -C after the command too", () => {
+    expect(pacca(["sync", "-C", ""], inWorkspace())).toStrictEqual(
+      usageError(
+        "option '-C, --workspace <dir>' argument '' is invalid. It must name a directory",
+        "run `pacca sync --help` to see how to use it"
+      )
+    );
+  });
+
+  it("refuses a --use for a repository sync was not given, and ignores a PACCA_USE pair for one", () => {
+    const sandbox = makeWorkspaceSandbox();
+
+    const { status, stderr } = pacca(
+      ["sync", "cortex-api", "--use", "cortex-ui=feature/x"],
+      { sandbox, env: { PACCA_USE: "synapse-ui=feature/y" } }
+    );
+
+    expect({ status, stderr }).toStrictEqual({
+      status: 2,
+      stderr: problemText(
+        "PACCA_INVALID_SETTING",
+        "--use 'cortex-ui=feature/x' is for pacca-cortex-ui, which is not among the repositories named",
+        "name pacca-cortex-ui as well, or leave out that --use"
+      ),
     });
   });
 
