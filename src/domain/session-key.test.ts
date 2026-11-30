@@ -6,18 +6,26 @@ import type { Stack } from "./stack.ts";
 const SIGNING = "/w/pacca-control-plane/dev/.env.session-signing";
 const VERIFY = "/w/pacca-control-plane/dev/.env.session-verify";
 
+const NOTHING_ELSE = {
+  command: null,
+  context: null,
+  database: null,
+  mounts: [],
+  ports: [],
+  volumes: [],
+};
+
 const reading = (...paths: readonly string[]) =>
   ({
     services: [
       {
-        command: null,
-        context: null,
+        ...NOTHING_ELSE,
         envFiles: paths.map((path) => ({ path, required: false })),
         name: "backend",
-        ports: [],
       },
-      { command: null, context: null, envFiles: [], name: "mail", ports: [] },
+      { ...NOTHING_ELSE, envFiles: [], name: "mail" },
     ],
+    volumes: new Map(),
   }) satisfies Stack;
 
 const keys = (signing: boolean, verify: boolean) => [

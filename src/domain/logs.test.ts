@@ -7,8 +7,11 @@ const service = (name: string, context: string | null = null) => ({
   context,
   name,
   command: null,
+  database: null,
   envFiles: [],
+  mounts: [],
   ports: [],
+  volumes: [],
 });
 
 const STACK: Stack = {
@@ -18,6 +21,7 @@ const STACK: Stack = {
     service("synapse_backend", "/work/pacca-synapse-api/dev"),
     service("mail"),
   ],
+  volumes: new Map(),
 };
 
 const CHECKOUTS: Checkouts = new Map([
@@ -62,6 +66,7 @@ describe(resolveServices, () => {
         service("cortex-api"),
         service("backend", "/work/pacca-cortex-api/dev"),
       ],
+      volumes: new Map(),
     };
 
     expect(resolveServices(["cortex-api"], stack, CHECKOUTS)).toStrictEqual({

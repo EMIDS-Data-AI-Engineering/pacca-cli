@@ -21,6 +21,66 @@ const usablePort = ({
   readonly published?: string | undefined;
 }) => (protocol === "tcp" ? portOf(published) : []);
 
+const SCHEMA_NAME = /^[A-Za-z_]\w*$/u;
+
+/** A Postgres schema name that is a plain identifier, safe to quote in SQL. */
+export const SchemaNameSchema = z
+  .string()
+  .regex(SCHEMA_NAME)
+  .brand<"SchemaName">();
+
+export type SchemaName = z.infer<typeof SchemaNameSchema>;
+
+const SEARCH_PATH = /^-c\s*search_path=(?<name>.*)$/u;
+
+const DATABASE_URL = "DATABASE_URL";
+
+const EnvironmentSchema = z
+  .union([z.record(z.string(), z.string().nullable()), z.array(z.string())])
+  .optional()
+  .transform((environment) => {
+    if (Array.isArray(environment)) {
+      const entry = environment.find((pair) =>
+        pair.startsWith(`${DATABASE_URL}=`)
+      );
+
+      return entry?.slice(DATABASE_URL.length + 1) ?? null;
+    }
+
+    return environment?.[DATABASE_URL] ?? null;
+  });
+
+const MountSchema = z.object({
+  source: z.string().optional(),
+  type: z.string(),
+});
+
+const sourcesOf = (
+  mounts: readonly z.output<typeof MountSchema>[],
+  type: "bind" | "volume"
+) =>
+  mounts.flatMap((mount) =>
+    mount.type === type && mount.source !== undefined ? [mount.source] : []
+  );
+
+const databaseOf = (url: string | null, services: ReadonlySet<string>) => {
+  const parsed = url?.startsWith("postgres") === true ? URL.parse(url) : null;
+
+  if (parsed === null || !services.has(parsed.hostname)) {
+    return null;
+  }
+
+  const name = SEARCH_PATH.exec(parsed.searchParams.get("options") ?? "")
+    ?.groups?.name;
+
+  const schema = SchemaNameSchema.safeParse(name);
+
+  return {
+    schema: schema.success ? schema.data : null,
+    service: parsed.hostname,
+  };
+};
+
 const ServiceSchema = z
   .object({
     build: z.object({ context: z.string() }).optional(),
@@ -28,6 +88,7 @@ const ServiceSchema = z
     env_file: z
       .array(z.object({ path: z.string(), required: z.boolean() }))
       .optional(),
+    environment: EnvironmentSchema,
     ports: z
       .array(
         z.object({
@@ -36,24 +97,50 @@ const ServiceSchema = z
         })
       )
       .optional(),
+    volumes: z.array(MountSchema).optional(),
   })
   .transform(
-    ({ build, command = null, env_file: envFiles = [], ports = [] }) => ({
+    ({
+      build,
+      command = null,
+      env_file: envFiles = [],
+      environment,
+      ports = [],
+      volumes = [],
+    }) => ({
       command,
+      environment,
       envFiles,
       context: build?.context ?? null,
+      mounts: sourcesOf(volumes, "bind"),
       ports: ports.flatMap(usablePort),
+      volumes: sourcesOf(volumes, "volume"),
     })
   );
 
 const StackSchema = z
-  .object({ services: z.record(z.string(), ServiceSchema) })
-  .transform(({ services }) => ({
-    services: Object.entries(services).map(([name, service]) => ({
-      name,
-      ...service,
-    })),
-  }));
+  .object({
+    services: z.record(z.string(), ServiceSchema),
+    volumes: z
+      .record(z.string(), z.object({ name: z.string().optional() }))
+      .optional(),
+  })
+  .transform(({ services, volumes = {} }) => {
+    const names = new Set(Object.keys(services));
+
+    return {
+      services: Object.entries(services).map(
+        ([name, { environment, ...service }]) => ({
+          name,
+          ...service,
+          database: databaseOf(environment, names),
+        })
+      ),
+      volumes: new Map(
+        Object.entries(volumes).map(([key, { name }]) => [key, name ?? key])
+      ),
+    };
+  });
 
 export type Stack = z.output<typeof StackSchema>;
 

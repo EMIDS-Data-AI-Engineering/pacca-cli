@@ -17,7 +17,16 @@ const service = (
   context: string | null,
   command: string[] | null
 ) =>
-  ({ command, context, name, envFiles: [], ports: [] }) satisfies StackService;
+  ({
+    command,
+    context,
+    name,
+    database: null,
+    envFiles: [],
+    mounts: [],
+    ports: [],
+    volumes: [],
+  }) satisfies StackService;
 
 const RELOADING = ["uvicorn", "main:app", "--port", "8081", "--reload"];
 

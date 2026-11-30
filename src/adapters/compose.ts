@@ -178,10 +178,11 @@ export const openStack = async ({
             service.context === null
               ? null
               : await realOrGiven(service.context),
+          mounts: await Promise.all(service.mounts.map(realOrGiven)),
         }))
       );
 
-      return { services };
+      return { services, volumes: parsed.stack.volumes };
     },
     logs: async (call: LogsCall, forward?: (text: string) => void) => {
       const args = logsArgs(call);
