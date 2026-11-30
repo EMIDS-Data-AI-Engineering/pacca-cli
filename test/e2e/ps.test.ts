@@ -544,10 +544,9 @@ describe("pacca ps failures", () => {
 
     makeCheckouts(sandbox.cwd, ["pacca-cortex-api"]);
 
-    expect({
-      calls: dockerCalls(sandbox),
-      run: pacca(["ps"], { sandbox }),
-    }).toStrictEqual({
+    const run = pacca(["ps"], { sandbox });
+
+    expect({ run, calls: dockerCalls(sandbox) }).toStrictEqual({
       calls: [],
       run: {
         status: 1,
