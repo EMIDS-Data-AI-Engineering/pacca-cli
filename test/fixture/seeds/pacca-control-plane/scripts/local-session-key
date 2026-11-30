@@ -1,0 +1,20 @@
+#!/bin/sh
+# The fixture's stand-in for the session key script. Like the real one, it makes
+# both key files beside the compose file or neither, and refuses while either
+# exists. It finds pacca-infrastructure through PACCA_INFRASTRUCTURE_DIR.
+here=$(cd "$(dirname "$0")/.." && pwd)
+
+for name in .env.session-signing .env.session-verify; do
+  if [ -e "$here/$name" ]; then
+    echo "local-session-key: $name already exists; remove both files to make a new key" >&2
+    exit 1
+  fi
+done
+
+if [ ! -d "${PACCA_INFRASTRUCTURE_DIR:-}" ]; then
+  echo "local-session-key: PACCA_INFRASTRUCTURE_DIR is not a directory: '${PACCA_INFRASTRUCTURE_DIR:-}'" >&2
+  exit 1
+fi
+
+: >"$here/.env.session-signing"
+: >"$here/.env.session-verify"

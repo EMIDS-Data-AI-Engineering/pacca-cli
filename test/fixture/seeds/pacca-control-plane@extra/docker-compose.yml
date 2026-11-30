@@ -1,0 +1,42 @@
+# The docker stub (test/fixture/bin/docker) prints this stack's config itself.
+# It reads this file only for the variables it uses and the env files it names,
+# and PACCA_TEST_DOCKER_PORTS gives services their host ports, so no test asks a
+# real server.
+services:
+  backend:
+    build: ${PACCA_CORTEX_API_DIR:-../pacca-cortex-api}
+    env_file:
+      - path: .env.session-signing
+        required: false
+    environment:
+      DATABASE_URL: postgresql://pacca:hunter2@postgres:5432/pacca
+    volumes:
+      - ${PACCA_CORTEX_API_DIR:-../pacca-cortex-api}:/app
+  frontend:
+    build: ${PACCA_CORTEX_UI_DIR:-../pacca-cortex-ui}
+  mail:
+    image: maildev/maildev
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_PASSWORD: hunter2
+    healthcheck:
+      test: ["CMD", "pg_isready"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+  synapse:
+    image: synapse-ui
+  nobody:
+    build: ${PACCA_NOBODY_DIR:-../pacca-nobody}
+  synapse_backend:
+    build: ${PACCA_SYNAPSE_API_DIR:-../pacca-synapse-api}
+    env_file:
+      - path: .env.session-verify
+        required: false
+    environment:
+      DATABASE_URL: postgresql://pacca:hunter2@postgres:5432/pacca?options=-csearch_path%3Dsynapse
+    volumes:
+      - ${PACCA_SYNAPSE_API_DIR:-../pacca-synapse-api}:/app
+
+volumes:
+  postgres_data:

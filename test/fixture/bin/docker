@@ -10,7 +10,13 @@
 #                               calls: `compose up` starts it, `compose down`
 #                               stops it
 #   PACCA_TEST_DOCKER_FAIL      fail one kind of call: version, config, ps, up,
-#                               or quiet-config, which is only `config -q`
+#                               quiet-config, which is only `config -q`,
+#                               compose-build, database (an `up` that names
+#                               its services), psql, or migration
+#   PACCA_TEST_DOCKER_UNKNOWN_REVISION
+#                               'service=rev': that service's migration prints
+#                               alembic's unknown-revision line for rev and
+#                               exits 255, as alembic 1.13.3 does
 #   PACCA_TEST_DOCKER_DAEMON    `down` fails every call that needs the daemon
 #   PACCA_TEST_DOCKER_COMPOSE   `missing` makes docker have no compose plugin
 #   PACCA_TEST_DOCKER_COMPOSE_VERSION
@@ -34,9 +40,12 @@
 #                               a napping call writes SIGTERM down and goes on
 #
 # After a failed `compose up`, ps reports backend restarting with exit status 1.
+# An `up` that names services starts only those, and ps then reports only them.
 # `compose exec` and `compose run` run the words after their service here, with
 # their options left out, so that a test sees stdin, stdout, the exit status,
-# and signals pass through. `compose config -q` prints nothing, as compose's
+# and signals pass through. Two kinds of words are answered instead: `sh -c`
+# with a psql script, which creates schemas, and a migration (`python
+# migrate.py` or `alembic upgrade head`). `compose config -q` prints nothing, as compose's
 # does, so that a test can pass compose's output through without the secret.
 # A --help or -h anywhere prints one usage line and does nothing else.
 
@@ -204,6 +213,10 @@ config() {
   fi
 
   case " $* " in
+  *" --variables "*)
+    variables
+    return 0
+    ;;
   *" -q "* | *" --quiet "*)
     if [ "$PACCA_TEST_DOCKER_FAIL" = "quiet-config" ]; then
       echo "yaml: line 3: mapping values are not allowed in this context" >&2
@@ -222,13 +235,25 @@ config() {
   built frontend PACCA_CORTEX_UI_DIR pacca-cortex-ui
   printf '"image":null},'
   printf '"mail":{%s%s"image":"maildev/maildev"},' "$(commanded mail)" "$(published mail)"
-  printf '"postgres":{%s"environment":{"POSTGRES_PASSWORD":"hunter2"},"healthcheck":{"test":["CMD","pg_isready"]},"image":"pgvector/pgvector:pg16"},' "$(commanded postgres)"
+  printf '"postgres":{%s"environment":{"POSTGRES_PASSWORD":"hunter2"},"healthcheck":{"test":["CMD","pg_isready"]},"image":"pgvector/pgvector:pg16","volumes":[{"type":"volume","source":"postgres_data","target":"/var/lib/postgresql/data","volume":{}}]},' "$(commanded postgres)"
   printf '"synapse":{%s%s"image":"synapse-ui"},' "$(commanded synapse)" "$(published synapse)"
   built synapse_backend PACCA_SYNAPSE_API_DIR pacca-synapse-api
   env_file .env.session-verify
   printf '"environment":{"DATABASE_URL":"postgresql://pacca:hunter2@postgres:5432/pacca?options=-csearch_path%%3Dsynapse"},'
   mounted PACCA_SYNAPSE_API_DIR pacca-synapse-api
-  printf '}},"volumes":{}}\n'
+  printf '}},"volumes":{"postgres_data":{"name":%s}}}\n' "$(json "${project}_postgres_data")"
+}
+
+# What `config --variables --format json` prints on compose 5.7: an object keyed
+# by each variable the file reads.
+variables() {
+  printf '{'
+  sep=
+  for name in $(grep -o '\${[A-Za-z_][A-Za-z0-9_]*' "$file" | sed 's/^\${//' | sort -u); do
+    printf '%s%s:{"Name":%s,"DefaultValue":"","PresenceValue":"","Required":false}' "$sep" "$(json "$name")" "$(json "$name")"
+    sep=,
+  done
+  printf '}\n'
 }
 
 state() {
@@ -251,8 +276,11 @@ ps() {
   stack=$(state)
   [ -n "$stack" ] || exit 0
 
+  running=$SERVICES
+  [ "$stack" = partial ] && running=$(cat "$PACCA_TEST_DOCKER_STATE/running")
+
   rows=
-  for service in $SERVICES; do
+  for service in $running; do
     if [ "$service" = backend ] && [ "$stack" = failed ]; then
       one=$(row "$service" restarting "" 1)
     elif [ "$service" = postgres ]; then
@@ -274,6 +302,27 @@ ps() {
 up() {
   daemon_down && exit 1
   mkdir -p "$PACCA_TEST_DOCKER_STATE"
+
+  named=
+  for arg in "$@"; do
+    case $arg in
+    -*) ;;
+    *) named="$named $arg" ;;
+    esac
+  done
+
+  if [ -n "$named" ]; then
+    if [ "$PACCA_TEST_DOCKER_FAIL" = "database" ]; then
+      for service in $named; do
+        echo "container $project-$service-1 is unhealthy" >&2
+      done
+      exit 1
+    fi
+    [ "$(state)" = up ] && return 0
+    echo partial >"$PACCA_TEST_DOCKER_STATE/stack"
+    printf '%s\n' $named >>"$PACCA_TEST_DOCKER_STATE/running"
+    return 0
+  fi
 
   if [ "$PACCA_TEST_DOCKER_FAIL" = "up" ]; then
     echo failed >"$PACCA_TEST_DOCKER_STATE/stack"
@@ -343,8 +392,47 @@ exec_in() {
     ;;
   esac
 
+  service=$1
   shift
+
+  if [ "$1 $2" = "sh -c" ]; then
+    case $3 in *psql*) psql_in ;; esac
+  fi
+
+  case "$*" in
+  "python migrate.py" | "alembic upgrade head") migration "$service" ;;
+  esac
+
   exec "$@"
+}
+
+psql_in() {
+  if [ "$PACCA_TEST_DOCKER_FAIL" = "psql" ]; then
+    echo "psql: error: connection to server on socket \"/var/run/postgresql/.s.PGSQL.5432\" failed: FATAL:  role \"nobody\" does not exist" >&2
+    exit 2
+  fi
+  exit 0
+}
+
+migration() {
+  for pair in $PACCA_TEST_DOCKER_UNKNOWN_REVISION; do
+    if [ "${pair%%=*}" = "$1" ]; then
+      echo "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl."
+      echo "INFO  [alembic.runtime.migration] Will assume transactional DDL."
+      echo "ERROR [alembic.util.messaging] Can't locate revision identified by '${pair#*=}'" >&2
+      echo "  FAILED: Can't locate revision identified by '${pair#*=}'" >&2
+      exit 255
+    fi
+  done
+
+  if [ "$PACCA_TEST_DOCKER_FAIL" = "migration" ]; then
+    echo "INFO  [alembic.runtime.migration] Running upgrade  -> 0002, add a column"
+    echo "sqlalchemy.exc.ProgrammingError: relation \"widgets\" does not exist" >&2
+    exit 1
+  fi
+
+  echo "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl."
+  exit 0
 }
 
 compose() {
@@ -403,7 +491,15 @@ compose() {
     nap ps
     ps
     ;;
-  up) up ;;
+  up) up "$@" ;;
+  build)
+    daemon_down && exit 1
+    if [ "$PACCA_TEST_DOCKER_FAIL" = "compose-build" ]; then
+      echo "failed to solve: process \"/bin/sh -c pip install -r requirements.txt\" did not complete successfully: exit code: 1" >&2
+      exit 17
+    fi
+    echo " Image built" >&2
+    ;;
   down)
     daemon_down && exit 1
     rm -f "$PACCA_TEST_DOCKER_STATE/stack"

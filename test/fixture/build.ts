@@ -76,8 +76,18 @@ export const buildFixture = (root: string, realGit: Git) => {
     git(seed, ["commit", "--quiet", "--message", `${repo} on dev`]);
 
     for (const branch of others) {
+      const overlay = path.join(
+        SEEDS,
+        `${repo}@${branch.replaceAll("/", "_")}`
+      );
+
       git(seed, ["switch", "--quiet", "--create", branch, "dev"]);
       writeFileSync(path.join(seed, "BRANCH"), `${branch}\n`);
+
+      if (existsSync(overlay)) {
+        cpSync(overlay, seed, { recursive: true });
+      }
+
       git(seed, ["add", "--all"]);
       git(seed, ["commit", "--quiet", "--message", `${repo} on ${branch}`]);
     }
