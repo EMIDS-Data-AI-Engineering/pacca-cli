@@ -190,6 +190,7 @@ interface Payloads {
   readonly install: { readonly remove: boolean };
   readonly link: LinkRequest;
   readonly logs: LogsRequest;
+  readonly up: { readonly sync: boolean };
 }
 
 export type RequestOf<Name extends CommandName> = Name extends keyof Payloads
@@ -398,7 +399,7 @@ export const addCommands = (
 
     await invoke(up, {
       command: "up",
-      request: null,
+      request: { sync: sync === true },
       settings: { jobs: jobs ?? null, use: use ?? [] },
       variant: sync === true ? "up --sync" : "up",
     });

@@ -93,7 +93,7 @@ const ARGUMENTS: Readonly<Record<CommandName, readonly string[]>> = {
   up: [],
 };
 
-const WITH_REQUEST = new Set(["compose", "install", "link", "logs"]);
+const WITH_REQUEST = new Set(["compose", "install", "link", "logs", "up"]);
 
 const TAKE_GLOBALS_ANYWHERE = Object.entries(ARGUMENTS)
   .filter(([command]) => command !== "compose")
@@ -414,6 +414,23 @@ describe("the install request", () => {
         variant,
         request: { remove },
       });
+    }
+  );
+});
+
+describe("the up request", () => {
+  it.each([
+    { args: ["up"], sync: false, variant: "up" },
+    { args: ["up", "--sync", "--jobs", "2"], sync: true, variant: "up --sync" },
+  ])(
+    "pacca $args asks for the $variant variant",
+    async ({ args, sync, variant }) => {
+      const [invocation] = await invocationsOf(args);
+
+      expect({
+        request: invocation?.request,
+        variant: invocation?.variant,
+      }).toStrictEqual({ variant, request: { sync } });
     }
   );
 });

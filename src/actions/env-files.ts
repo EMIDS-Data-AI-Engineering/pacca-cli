@@ -5,10 +5,11 @@ import { statOf } from "../adapters/files.ts";
 import { isExecutableFile } from "../adapters/run.ts";
 import type { Runner } from "../adapters/run.ts";
 import type { Variant } from "../domain/commands.ts";
-import { listOf } from "../domain/format.ts";
+import { missingEnvFileText } from "../domain/env-files.ts";
 import { doneLine, noteLine } from "../domain/lines.ts";
 import { PaccaError } from "../domain/problems.ts";
 import type { Problem } from "../domain/problems.ts";
+import type { MissingEnvFile } from "../domain/results.ts";
 import { sessionKeyNeed } from "../domain/session-key.ts";
 import type { Stack } from "../domain/stack.ts";
 import type { Styles } from "../domain/styles.ts";
@@ -96,12 +97,6 @@ const makeSessionKey = async ({
   );
 };
 
-/** An env file the compose config reads that does not exist, and who reads it. */
-export interface MissingEnvFile {
-  readonly file: string;
-  readonly services: readonly string[];
-}
-
 const missingEnvFiles = async ({ services }: Stack) => {
   const readers = new Map<string, string[]>();
 
@@ -123,10 +118,6 @@ const missingEnvFiles = async ({ services }: Stack) => {
     stats === null ? [{ file, services: names } satisfies MissingEnvFile] : []
   );
 };
-
-/** The note for an env file nothing makes. */
-export const envFileNote = ({ file, services }: MissingEnvFile, cwd: string) =>
-  `${shownPath(file, cwd)} does not exist, and ${listOf(services)} ${services.length === 1 ? "reads" : "read"} it. pacca does not make it`;
 
 /**
  * Makes the session key when the compose config reads a key file that is
@@ -150,7 +141,12 @@ export const prepareEnvFiles = async (input: {
   const missing = await missingEnvFiles(input.config);
 
   for (const each of missing) {
-    input.say((styles) => noteLine(envFileNote(each, input.cwd), styles));
+    input.say((styles) =>
+      noteLine(
+        missingEnvFileText(each, shownPath(each.file, input.cwd)),
+        styles
+      )
+    );
   }
 
   if (need.kind !== "missing" && missing.length === 0) {

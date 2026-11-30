@@ -4,7 +4,12 @@ import type { PathFault } from "./compose-check.ts";
 import type { ExitStatus } from "./exit.ts";
 import type { InstallKind, OutputDir, TomlFault } from "./recipes.ts";
 import type { RepoName } from "./repos.ts";
-import type { CheckId } from "./results.ts";
+import type {
+  CheckId,
+  MissingEnvFile,
+  Page,
+  ServiceStatus,
+} from "./results.ts";
 import type { Tool } from "./tools.ts";
 import type { WorkspaceChoice, WorkspaceSource } from "./workspace.ts";
 
@@ -323,9 +328,20 @@ export interface ProblemFields {
     readonly cwd: string;
     readonly mayMake: boolean;
   };
+  readonly PACCA_PAGE_SILENT: {
+    readonly missingEnvFiles: readonly MissingEnvFile[];
+    readonly pages: readonly [Page, ...Page[]];
+    readonly tries: number;
+    readonly variant: Variant;
+  };
   readonly PACCA_SCHEMAS_FAILED: Ended & {
     readonly schemas: readonly string[];
     readonly service: string;
+    readonly variant: Variant;
+  };
+  readonly PACCA_SERVICE_NOT_UP: Ended & {
+    readonly missingEnvFiles: readonly MissingEnvFile[];
+    readonly services: readonly ServiceStatus[];
     readonly variant: Variant;
   };
   readonly PACCA_SESSION_KEY_FAILED: {
@@ -399,7 +415,9 @@ export const EXIT_STATUS_BY_CODE = {
   PACCA_NOT_IGNORED: 1,
   PACCA_NOT_SYNCED: 1,
   PACCA_NO_WORKSPACE: 2,
+  PACCA_PAGE_SILENT: 1,
   PACCA_SCHEMAS_FAILED: 1,
+  PACCA_SERVICE_NOT_UP: 1,
   PACCA_SESSION_KEY_FAILED: 1,
   PACCA_TOOL_MISSING: 1,
   PACCA_UNEXPECTED: 1,

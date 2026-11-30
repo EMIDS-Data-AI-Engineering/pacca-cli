@@ -1,4 +1,7 @@
 import type { Branch } from "./branch.ts";
+import { shellCommand } from "./format.ts";
+import { gitWords } from "./git-words.ts";
+import type { Problem } from "./problems.ts";
 import type { Hint, RepoStatus, Worktree } from "./results.ts";
 
 const byCodeUnit = (a: string, b: string) => Number(a > b) - Number(a < b);
@@ -64,3 +67,22 @@ export const halfRunning = ({
     ];
   });
 };
+
+const unreadBecause = (problem: Problem) => {
+  if (problem.code === "PACCA_TOOL_MISSING") {
+    return `${problem.tool} is not on PATH`;
+  }
+
+  if (problem.code === "PACCA_GIT_FAILED") {
+    const said = gitWords(problem.tail);
+    const words = said === "" ? "" : `: ${said}`;
+
+    return `\`${shellCommand(["git", ...problem.args])}\` failed for ${problem.repo} in '${problem.dir}'${words}`;
+  }
+
+  return `reading the worktrees ended in ${problem.code}`;
+};
+
+/** The note `up` gives when it cannot work out the half-running hints. */
+export const hintsLeftOutNote = (problem: Problem) =>
+  `left out the half-running hints, because ${unreadBecause(problem)}`;

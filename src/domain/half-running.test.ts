@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { BranchSchema } from "./branch.ts";
-import { halfRunning } from "./half-running.ts";
+import { halfRunning, hintsLeftOutNote } from "./half-running.ts";
 import type { RepoName } from "./repos.ts";
 import type {
   Checkout,
@@ -241,5 +241,35 @@ describe(halfRunning, () => {
         ],
       },
     ]);
+  });
+});
+
+describe(hintsLeftOutNote, () => {
+  it("says git is not on PATH", () => {
+    expect(
+      hintsLeftOutNote({
+        code: "PACCA_TOOL_MISSING",
+        repos: [],
+        tool: "git",
+        variant: "up",
+      })
+    ).toBe("left out the half-running hints, because git is not on PATH");
+  });
+
+  it("names the git command, the repository, the directory, and git's words", () => {
+    expect(
+      hintsLeftOutNote({
+        args: ["status", "--porcelain=v2"],
+        code: "PACCA_GIT_FAILED",
+        dir: "/ws/pacca-cortex-ui/local",
+        exit: 128,
+        repo: "pacca-cortex-ui",
+        signal: null,
+        tail: ["hint: ignore this", "fatal: not a git repository"],
+        variant: "up",
+      })
+    ).toBe(
+      "left out the half-running hints, because `git status --porcelain=v2` failed for pacca-cortex-ui in '/ws/pacca-cortex-ui/local': fatal: not a git repository"
+    );
   });
 });

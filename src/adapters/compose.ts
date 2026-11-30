@@ -203,12 +203,12 @@ export const openStack = async ({
             }) satisfies RepoPlace
         )
       ),
-    step: async (args: readonly string[]) =>
-      await runner.run("docker", [...stackArgs, ...args], {
-        ...at,
-        env,
-        stdout: { kind: "progress" },
-      }),
+    step: async (args: readonly string[], override: string | null = null) =>
+      await runner.run(
+        "docker",
+        [...stackArgs, ...(override === null ? [] : ["-f", override]), ...args],
+        { ...at, env, stdout: { kind: "progress" } }
+      ),
     variableNames: async () => {
       const ran = await compose([
         "config",

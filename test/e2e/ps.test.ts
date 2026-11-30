@@ -1,9 +1,7 @@
-import { once } from "node:events";
 import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import path from "node:path";
 
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import * as z from "zod";
 
 import { dockerCalls } from "../support/calls.ts";
@@ -16,9 +14,13 @@ import {
   problemText,
 } from "../support/helpers.ts";
 import type { Sandbox } from "../support/helpers.ts";
+import {
+  portsVariable,
+  servePages,
+  silentPort,
+  urlOf,
+} from "../support/pages.ts";
 import { composeFileOf, makeStack, startStack } from "../support/stack.ts";
-
-const AddressSchema = z.object({ port: z.number().int() });
 
 const EnvelopeSchema = z.object({
   result: z.object({
@@ -35,65 +37,6 @@ const EnvelopeSchema = z.object({
     ),
   }),
 });
-
-const PAGE_SERVICES = [
-  "frontend",
-  "synapse",
-  "backend",
-  "synapse_backend",
-  "mail",
-] as const;
-
-type PageService = (typeof PAGE_SERVICES)[number];
-
-const listen = async () => {
-  const server = createServer((_request, response) => {
-    response.writeHead(404);
-    response.end();
-  });
-
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-
-  const { port } = AddressSchema.parse(server.address());
-
-  return { port, server };
-};
-
-const servePages = async () => {
-  const listening = await Promise.all(
-    PAGE_SERVICES.map(async () => await listen())
-  );
-
-  onTestFinished(() => {
-    for (const { server } of listening) {
-      server.closeAllConnections();
-      server.close();
-    }
-  });
-
-  return new Map(
-    PAGE_SERVICES.map((service, index) => [
-      service,
-      listening[index]?.port ?? 0,
-    ])
-  );
-};
-
-const silentPort = async () => {
-  const { port, server } = await listen();
-
-  server.close();
-  await once(server, "close");
-
-  return port;
-};
-
-const portsVariable = (ports: ReadonlyMap<string, number>) =>
-  [...ports].map(([service, port]) => `${service}=${port}`).join(" ");
-
-const urlOf = (ports: ReadonlyMap<string, number>, service: PageService) =>
-  `http://localhost:${ports.get(service) ?? 0}`;
 
 const tableLine = (
   cells: readonly [string, string, string, string],

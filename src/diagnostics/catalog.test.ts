@@ -280,3 +280,80 @@ describe("the codes sync adds", () => {
     expect(toDiagnostic(catalog, problem)).toMatchObject({ fix, message });
   });
 });
+
+const MAIL_ENV = {
+  file: "/w/pacca-control-plane/dev/.env.mail",
+  services: ["mail"],
+};
+
+const MAIL_ENV_WHY =
+  ". '/w/pacca-control-plane/dev/.env.mail' does not exist, and mail reads it. pacca does not make it";
+
+describe("the codes up adds", () => {
+  it("names every service that is not up, each with its reason, and repeats the env-file notes", () => {
+    const { example } = ENTRIES.PACCA_SERVICE_NOT_UP;
+
+    const service = {
+      exitCode: null,
+      health: "unhealthy",
+      name: "mail",
+      repo: null,
+      state: "running",
+      up: false,
+    } as const;
+
+    const { fix, message } = toDiagnostic(catalog, {
+      ...example,
+      missingEnvFiles: [MAIL_ENV],
+      services: [...example.services, service],
+    });
+
+    expect({ fix, message }).toStrictEqual({
+      fix: "see why in the log above, or with `pacca logs backend mail`, make each missing env file named above that a service needs, then run `pacca up` again",
+      message: `the stack did not come up: backend keeps restarting (exit status 1) and mail is unhealthy${MAIL_ENV_WHY}`,
+    });
+  });
+
+  it("sends the reader to ps and logs when no service shows as not up", () => {
+    const { fix, message } = toDiagnostic(catalog, {
+      ...ENTRIES.PACCA_SERVICE_NOT_UP.example,
+      services: [],
+      variant: "up --sync",
+    });
+
+    expect({ fix, message }).toStrictEqual({
+      fix: "see which service is not up with `pacca ps` and why with `pacca logs <service>`, then run `pacca up --sync` again",
+      message:
+        "`docker compose up -d --wait` exited with status 1: dependency failed to start: container pacca-control-plane-backend-1 is unhealthy, but pacca found no service that is not up",
+    });
+  });
+
+  it("names every silent page with its service and address, and repeats the env-file notes", () => {
+    const { example } = ENTRIES.PACCA_PAGE_SILENT;
+
+    const { fix, message } = toDiagnostic(catalog, {
+      ...example,
+      missingEnvFiles: [MAIL_ENV],
+      pages: [
+        ...example.pages,
+        { label: "Mail (dev)", service: "mail", url: "http://localhost:1080" },
+      ],
+    });
+
+    expect({ fix, message }).toStrictEqual({
+      fix: "see why in the log above, or with `pacca logs frontend mail`, make each missing env file named above that a service needs, then run `pacca up` again",
+      message: `the pages Cortex UI at http://localhost:3015 (service frontend) and Mail (dev) at http://localhost:1080 (service mail) did not answer in 20 tries a second apart${MAIL_ENV_WHY}`,
+    });
+  });
+
+  it("gives `pacca up --sync` as the fix for a workspace that up finds never synced", () => {
+    const { fix } = toDiagnostic(catalog, {
+      code: "PACCA_NOT_SYNCED",
+      reason: { kind: "never" },
+      variant: "up",
+      workspace: "/w",
+    });
+
+    expect(fix).toBe("run `pacca up --sync`");
+  });
+});

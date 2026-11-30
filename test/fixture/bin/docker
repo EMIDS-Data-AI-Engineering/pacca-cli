@@ -9,10 +9,11 @@
 #   PACCA_TEST_DOCKER_STATE     a directory that holds the stack's state between
 #                               calls: `compose up` starts it, `compose down`
 #                               stops it
-#   PACCA_TEST_DOCKER_FAIL      fail one kind of call: version, config, ps, up,
-#                               quiet-config, which is only `config -q`,
-#                               compose-build, database (an `up` that names
-#                               its services), psql, or migration
+#   PACCA_TEST_DOCKER_FAIL      fail one kind of call: version, build (the
+#                               runner image), config, ps, up, quiet-config,
+#                               which is only `config -q`, compose-build,
+#                               database (an `up` that names its services),
+#                               psql, or migration
 #   PACCA_TEST_DOCKER_UNKNOWN_REVISION
 #                               'service=rev': that service's migration prints
 #                               alembic's unknown-revision line for rev and
@@ -29,9 +30,11 @@
 #                               command is null. Words hold no space or comma.
 #   PACCA_TEST_DOCKER_ENV_FILES 'service=name ...', an optional env file beside
 #                               the compose file that frontend or mail reads
+#   PACCA_TEST_DOCKER_NO_MAIL   `1` leaves the mail service out of the config
 #   PACCA_TEST_DOCKER_PS_FORM   `array` prints ps rows as one array, as older
 #                               compose versions do, rather than one per line
-#   PACCA_TEST_DOCKER_SLOW      make one compose subcommand nap for 30 seconds:
+#   PACCA_TEST_DOCKER_SLOW      make one call nap for 30 seconds: `build` (the
+#                               runner image), or the compose subcommand
 #                               config, ps, logs, exec, or run. Once its traps
 #                               are set, it writes its pid to <state>/napping.
 #                               It writes each SIGINT or SIGTERM it gets to
@@ -249,7 +252,8 @@ config() {
   built frontend PACCA_CORTEX_UI_DIR pacca-cortex-ui
   more_env_files frontend
   printf '"image":null},'
-  printf '"mail":{%s%s%s"image":"maildev/maildev"},' "$(commanded mail)" "$(published mail)" "$(more_env_files mail)"
+  [ "$PACCA_TEST_DOCKER_NO_MAIL" = 1 ] ||
+    printf '"mail":{%s%s%s"image":"maildev/maildev"},' "$(commanded mail)" "$(published mail)" "$(more_env_files mail)"
   printf '"postgres":{%s"environment":{"POSTGRES_PASSWORD":"hunter2"},"healthcheck":{"test":["CMD","pg_isready"]},"image":"pgvector/pgvector:pg16","volumes":[{"type":"volume","source":"postgres_data","target":"/var/lib/postgresql/data","volume":{}}]},' "$(commanded postgres)"
   printf '"synapse":{%s%s"image":"synapse-ui"},' "$(commanded synapse)" "$(published synapse)"
   built synapse_backend PACCA_SYNAPSE_API_DIR pacca-synapse-api
@@ -534,6 +538,15 @@ case $1 in
 info)
   daemon_down && exit 1
   echo "Server Version: 29.9.3"
+  ;;
+build)
+  daemon_down && exit 1
+  nap build
+  if [ "$PACCA_TEST_DOCKER_FAIL" = "build" ]; then
+    echo "ERROR: failed to build: failed to read dockerfile: open Dockerfile: no such file or directory" >&2
+    exit 1
+  fi
+  echo "sha256:5f2a9c0e7d41b38a6c1e2f9d07b4a8c3e6d5f1a2b9c8d7e6f5a4b3c2d1e0f9a8"
   ;;
 version)
   if [ "$PACCA_TEST_DOCKER_FAIL" = "version" ] || daemon_down; then

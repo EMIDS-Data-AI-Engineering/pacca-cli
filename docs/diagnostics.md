@@ -304,6 +304,18 @@ Example:
 ╰▶ fix: name a workspace with -C <dir>, or run `pacca setup` inside one to save it
 ```
 
+## PACCA_PAGE_SILENT
+
+- Why: the page Cortex UI at http://localhost:3015 (service frontend) did not answer in 20 tries a second apart
+- Fix: see why in the log above, or with `pacca logs frontend`, then run `pacca up` again
+
+Example:
+
+```text
+[PACCA_PAGE_SILENT] the page Cortex UI at http://localhost:3015 (service frontend) did not answer in 20 tries a second apart
+╰▶ fix: see why in the log above, or with `pacca logs frontend`, then run `pacca up` again
+```
+
 ## PACCA_SCHEMAS_FAILED
 
 - Why: postgres: creating the schemas code_connector and work_items failed: psql exited with status 1: psql: error: connection to server on socket "/var/run/postgresql/.s.PGSQL.5432" failed: No such file or directory
@@ -314,6 +326,18 @@ Example:
 ```text
 [PACCA_SCHEMAS_FAILED] postgres: creating the schemas code_connector and work_items failed: psql exited with status 1: psql: error: connection to server on socket "/var/run/postgresql/.s.PGSQL.5432" failed: No such file or directory
 ╰▶ fix: fix what psql printed above, then run `pacca migrate` again
+```
+
+## PACCA_SERVICE_NOT_UP
+
+- Why: the stack did not come up: backend keeps restarting (exit status 1)
+- Fix: see why in the log above, or with `pacca logs backend`, then run `pacca up` again
+
+Example:
+
+```text
+[PACCA_SERVICE_NOT_UP] the stack did not come up: backend keeps restarting (exit status 1)
+╰▶ fix: see why in the log above, or with `pacca logs backend`, then run `pacca up` again
 ```
 
 ## PACCA_SESSION_KEY_FAILED

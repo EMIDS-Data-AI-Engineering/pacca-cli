@@ -2,6 +2,7 @@ import type { Branch } from "./branch.ts";
 import type { Json } from "./envelope.ts";
 import type { InstallKind, InstallTool, OutputDir } from "./recipes.ts";
 import type { RepoName } from "./repos.ts";
+import type { AppliedStopgap } from "./stopgaps.ts";
 
 type Result<Published extends Json> = Published;
 
@@ -90,12 +91,13 @@ export type ServiceStatus = Result<{
   readonly up: boolean;
 }>;
 
-export type PageStatus = Result<{
+export type Page = Result<{
   readonly label: string;
   readonly service: string;
   readonly url: string;
-  readonly answers: boolean;
 }>;
+
+export type PageStatus = Result<Page & { readonly answers: boolean }>;
 
 export type PsResult = Result<{
   readonly up: boolean;
@@ -190,4 +192,19 @@ export type MigrateResult = Result<{
     readonly command: readonly string[];
     readonly ms: number;
   }[];
+}>;
+
+/** An env file the compose config reads that does not exist, and who reads it. */
+export type MissingEnvFile = Result<{
+  readonly file: string;
+  readonly services: readonly string[];
+}>;
+
+export type UpResult = Result<{
+  readonly tookMs: number;
+  readonly pages: readonly Page[];
+  readonly left: readonly LeftRepo[];
+  readonly stopgaps: readonly AppliedStopgap[];
+  readonly missingEnvFiles: readonly MissingEnvFile[];
+  readonly hints: readonly Hint[];
 }>;

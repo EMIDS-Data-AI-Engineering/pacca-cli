@@ -5,8 +5,9 @@ export type Attempt<Value, Failure> =
 /**
  * Runs `attempt` until it succeeds, waiting each of `delaysMs` in turn before
  * the next try, so that there are at most one more tries than delays. A
- * failure that `shouldRetry` refuses ends the tries at once. `onRetry` hears
- * each failure that will be tried again, with the wait before the next try.
+ * failure that `shouldRetry` refuses ends the tries at once. `onRetry`, when
+ * given, hears each failure that will be tried again, with the wait before
+ * the next try.
  */
 export const retry = async <Value, Failure>(
   attempt: () => Promise<Attempt<Value, Failure>>,
@@ -17,7 +18,7 @@ export const retry = async <Value, Failure>(
     sleep,
   }: {
     readonly delaysMs: readonly number[];
-    readonly onRetry: (failure: Failure, delayMs: number) => void;
+    readonly onRetry?: (failure: Failure, delayMs: number) => void;
     readonly shouldRetry: (failure: Failure) => boolean;
     readonly sleep: (ms: number) => Promise<void>;
   }
@@ -34,7 +35,7 @@ export const retry = async <Value, Failure>(
       return { ...result, tries };
     }
 
-    onRetry(result.failure, delayMs);
+    onRetry?.(result.failure, delayMs);
     await sleep(delayMs);
 
     return await tryFrom(tries + 1);

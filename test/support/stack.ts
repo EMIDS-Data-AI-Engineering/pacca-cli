@@ -11,6 +11,7 @@ import {
 import type { Env, Sandbox } from "./helpers.ts";
 import { FIXTURE_BIN } from "./programs.ts";
 import { REPO_NAMES } from "./repos.ts";
+import { makeRepos } from "./workspaces.ts";
 
 const SEEDS = fileURLToPath(new URL("../fixture/seeds", import.meta.url));
 
@@ -45,6 +46,25 @@ export const makeMigratingStack = () => {
 
   for (const repo of ["pacca-cortex-api", "pacca-synapse-api"]) {
     seedInto(repo, checkoutOf(sandbox, repo));
+  }
+
+  return sandbox;
+};
+
+/**
+ * A workspace as `sync` leaves it: each repository a bare clone of its test
+ * remote, which holds the seeds, with its link at a `dev` worktree, and a
+ * worktree for each branch `more` gives it.
+ */
+export const makeSyncedStack = (
+  more: Partial<Record<(typeof REPO_NAMES)[number], readonly string[]>> = {}
+) => {
+  const sandbox = makeWorkspaceSandbox();
+  const repos = makeRepos(sandbox);
+
+  for (const repo of REPO_NAMES) {
+    repos.bare(repo, ["dev", ...(more[repo] ?? [])]);
+    repos.link(repo, path.join("..", "..", repo, "dev"));
   }
 
   return sandbox;

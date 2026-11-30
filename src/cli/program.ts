@@ -10,6 +10,7 @@ import { migrate } from "../actions/migrate.ts";
 import { ps } from "../actions/ps.ts";
 import { status } from "../actions/status.ts";
 import { syncRepos } from "../actions/sync.ts";
+import { up } from "../actions/up.ts";
 import type { Host } from "../adapters/host.ts";
 import { aliveBy, takeLock } from "../adapters/lock.ts";
 import type { Lock } from "../adapters/lock.ts";
@@ -41,6 +42,7 @@ import type { Env, SavedSettings } from "../domain/settings.ts";
 import { renderStatus, renderStatusRows } from "../domain/status-view.ts";
 import type { Styles } from "../domain/styles.ts";
 import { renderLeft } from "../domain/sync-view.ts";
+import { renderUp, renderUpFailed } from "../domain/up-view.ts";
 import { workspaceProblems } from "../domain/workspace.ts";
 import type { WorkspaceLookup } from "../domain/workspace.ts";
 import {
@@ -252,6 +254,15 @@ const ACTIONS: Actions = {
 
     finish({ ...outcome, resultOnFailure: "keep" }, (result) =>
       renderLeft(result.left)
+    );
+  },
+  up: async (context, finish, request) => {
+    const { pacca, ...outcome } = await up({ ...context, request });
+
+    finish({ ...outcome, resultOnFailure: "keep" }, (result, styles) =>
+      outcome.problems.length === 0
+        ? renderUp(result, { pacca }, styles)
+        : renderUpFailed(result)
     );
   },
   status: async (context, finish) => {

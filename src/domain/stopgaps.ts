@@ -3,11 +3,11 @@ import { builtFrom } from "./stack.ts";
 import type { Checkouts, StackService } from "./stack.ts";
 
 /** A place where two repositories disagree and pacca may change neither. */
-export interface Stopgap {
-  readonly because: string;
-  readonly flag: string;
-  readonly repo: RepoName;
-}
+export type Stopgap = Readonly<{
+  because: string;
+  flag: string;
+  repo: RepoName;
+}>;
 
 export const STOPGAPS = [
   {
@@ -17,9 +17,7 @@ export const STOPGAPS = [
   },
 ] as const satisfies readonly Stopgap[];
 
-export interface AppliedStopgap extends Stopgap {
-  readonly service: string;
-}
+export type AppliedStopgap = Stopgap & { readonly service: string };
 
 const COMPOSE_FILE = "pacca-control-plane's docker-compose.yml";
 

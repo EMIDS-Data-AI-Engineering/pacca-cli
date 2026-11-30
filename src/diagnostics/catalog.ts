@@ -3,6 +3,7 @@ import type { Diagnostic } from "nostics";
 
 import { BranchSchema } from "../domain/branch.ts";
 import type { PathFault } from "../domain/compose-check.ts";
+import { missingEnvFileText } from "../domain/env-files.ts";
 import { choiceOf, endingOf, listOf, shellCommand } from "../domain/format.ts";
 import { gitWords } from "../domain/git-words.ts";
 import type {
@@ -27,6 +28,8 @@ import type {
   SettingReason,
 } from "../domain/problems.ts";
 import { REPOS, shortName, variableOf } from "../domain/repos.ts";
+import type { MissingEnvFile, Page, ServiceStatus } from "../domain/results.ts";
+import { reasonOf } from "../domain/stack-up.ts";
 import { DAEMON_DOWN, START_DAEMON, TOOLS } from "../domain/tools.ts";
 import { WORKSPACE_SOURCE } from "../domain/workspace.ts";
 
@@ -220,6 +223,8 @@ const didYouMean = (closest: string | null, rest: string) =>
 
 const EXAMPLE_REPO = "pacca-cortex-api";
 
+const EXAMPLE_WORKSPACE = "/home/you/pacca";
+
 const EXAMPLE_REPO_DIR = "/home/you/pacca/pacca-cortex-api";
 
 const EXAMPLE_COMPOSE_FILE =
@@ -389,6 +394,25 @@ const aheadFix = ({
 
   return `do one of two things. Either ${goBack}, run ${downgradeIn(service, defined?.target ?? null)} there, then ${comeBack} and \`pacca ${variant}\` again. Or ${resetOf(database)}, which deletes every service's data in it, then run \`pacca ${variant}\` and seed it again`;
 };
+
+const envFilesWhy = (missing: readonly MissingEnvFile[]) =>
+  missing
+    .map((each) => `. ${missingEnvFileText(each, quoted(each.file))}`)
+    .join("");
+
+const envFilesFix = (missing: readonly MissingEnvFile[]) =>
+  missing.length === 0
+    ? ""
+    : `, make each missing env file named above that a service needs`;
+
+const logsOf = (services: readonly string[]) =>
+  `see why in the log above, or with \`${shellCommand(["pacca", "logs", ...services])}\``;
+
+const pageAt = ({ label, service, url }: Page) =>
+  `${label} at ${url} (service ${service})`;
+
+const notUpWhy = (services: readonly ServiceStatus[]) =>
+  listOf(services.map((service) => `${service.name} ${reasonOf(service)}`));
 
 type Text<Code extends ProblemCode> = (fields: ProblemFields[Code]) => string;
 
@@ -753,10 +777,12 @@ export const ENTRIES: Entries = {
       code: "PACCA_NOT_SYNCED",
       reason: { kind: "some", repos: ["pacca-cortex-api"] },
       variant: "install",
-      workspace: "/home/you/pacca",
+      workspace: EXAMPLE_WORKSPACE,
     },
     fix: ({ reason, variant }) =>
-      `run \`${shellCommand(["pacca", "sync", ...unsyncedRepos(reason)])}\`, ${again(variant)}`,
+      variant === "up" && reason.kind === "never"
+        ? "run `pacca up --sync`"
+        : `run \`${shellCommand(["pacca", "sync", ...unsyncedRepos(reason)])}\`, ${again(variant)}`,
     why: ({ reason, workspace }) =>
       reason.kind === "never"
         ? `no repository in the workspace '${workspace}' has a checkout, so it was never synced`
@@ -764,7 +790,7 @@ export const ENTRIES: Entries = {
   },
   PACCA_NO_WORKSPACE: {
     example: {
-      chosen: { dir: "/home/you/pacca", from: "flag", state: "other" },
+      chosen: { dir: EXAMPLE_WORKSPACE, from: "flag", state: "other" },
       code: "PACCA_NO_WORKSPACE",
       cwd: "/home/you",
       mayMake: false,
@@ -785,6 +811,25 @@ export const ENTRIES: Entries = {
         : `${named} is not a workspace: a workspace holds .pacca/checkouts/ or a clone of a repository in the table`;
     },
   },
+  PACCA_PAGE_SILENT: {
+    example: {
+      code: "PACCA_PAGE_SILENT",
+      missingEnvFiles: [],
+      pages: [
+        {
+          label: "Cortex UI",
+          service: "frontend",
+          url: "http://localhost:3015",
+        },
+      ],
+      tries: 20,
+      variant: "up",
+    },
+    fix: ({ missingEnvFiles, pages, variant }) =>
+      `${logsOf(pages.map(({ service }) => service))}${envFilesFix(missingEnvFiles)}, ${again(variant)}`,
+    why: ({ missingEnvFiles, pages, tries }) =>
+      `the ${pages.length === 1 ? "page" : "pages"} ${listOf(pages.map(pageAt))} did not answer in ${tries} tries a second apart${envFilesWhy(missingEnvFiles)}`,
+  },
   PACCA_SCHEMAS_FAILED: {
     example: {
       code: "PACCA_SCHEMAS_FAILED",
@@ -800,6 +845,36 @@ export const ENTRIES: Entries = {
     fix: ({ variant }) => `fix what psql printed above, ${again(variant)}`,
     why: (fields) =>
       `${fields.service}: creating the schema${fields.schemas.length === 1 ? "" : "s"} ${listOf(fields.schemas)} failed: psql ${endingOf(fields)}${lastWords(fields.tail)}`,
+  },
+  PACCA_SERVICE_NOT_UP: {
+    example: {
+      code: "PACCA_SERVICE_NOT_UP",
+      exit: 1,
+      missingEnvFiles: [],
+      services: [
+        {
+          exitCode: 1,
+          health: null,
+          name: "backend",
+          repo: EXAMPLE_REPO,
+          state: "restarting",
+          up: false,
+        },
+      ],
+      signal: null,
+      tail: [
+        "dependency failed to start: container pacca-control-plane-backend-1 is unhealthy",
+      ],
+      variant: "up",
+    },
+    fix: ({ missingEnvFiles, services, variant }) =>
+      services.length === 0
+        ? `see which service is not up with \`pacca ps\` and why with \`pacca logs <service>\`${envFilesFix(missingEnvFiles)}, ${again(variant)}`
+        : `${logsOf(services.map(({ name }) => name))}${envFilesFix(missingEnvFiles)}, ${again(variant)}`,
+    why: (fields) =>
+      fields.services.length === 0
+        ? `\`docker compose up -d --wait\` ${endingOf(fields)}${lastWords(fields.tail)}, but pacca found no service that is not up${envFilesWhy(fields.missingEnvFiles)}`
+        : `the stack did not come up: ${notUpWhy(fields.services)}${envFilesWhy(fields.missingEnvFiles)}`,
   },
   PACCA_SESSION_KEY_FAILED: {
     example: {
