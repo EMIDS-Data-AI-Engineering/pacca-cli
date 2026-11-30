@@ -175,6 +175,28 @@ describe("pacca compose", () => {
       subcommands: dockerCalls(sandbox).map(({ args }) => args[5] ?? args[0]),
     }).toStrictEqual({ status: 0, subcommands: ["config", "config"] });
   });
+
+  it("blames compose, not the daemon, when config fails with the daemon down", () => {
+    const sandbox = makeStack();
+
+    const run = pacca(["compose", "config", "-q"], {
+      sandbox,
+      env: {
+        PACCA_TEST_DOCKER_DAEMON: "down",
+        PACCA_TEST_DOCKER_FAIL: "quiet-config",
+      },
+    });
+
+    expect({
+      ...run,
+      subcommands: dockerCalls(sandbox).map(({ args }) => args[5] ?? args[0]),
+    }).toStrictEqual({
+      status: 1,
+      stderr: "yaml: line 3: mapping values are not allowed in this context\n",
+      stdout: "",
+      subcommands: ["config", "config"],
+    });
+  });
 });
 
 describe("pacca compose's arguments", () => {

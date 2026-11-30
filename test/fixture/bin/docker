@@ -9,7 +9,8 @@
 #   PACCA_TEST_DOCKER_STATE     a directory that holds the stack's state between
 #                               calls: `compose up` starts it, `compose down`
 #                               stops it
-#   PACCA_TEST_DOCKER_FAIL      fail one kind of call: version, config, ps, up
+#   PACCA_TEST_DOCKER_FAIL      fail one kind of call: version, config, ps, up,
+#                               or quiet-config, which is only `config -q`
 #   PACCA_TEST_DOCKER_DAEMON    `down` fails every call that needs the daemon
 #   PACCA_TEST_DOCKER_COMPOSE   `missing` makes docker have no compose plugin
 #   PACCA_TEST_DOCKER_COMPOSE_VERSION
@@ -203,7 +204,13 @@ config() {
   fi
 
   case " $* " in
-  *" -q "* | *" --quiet "*) return 0 ;;
+  *" -q "* | *" --quiet "*)
+    if [ "$PACCA_TEST_DOCKER_FAIL" = "quiet-config" ]; then
+      echo "yaml: line 3: mapping values are not allowed in this context" >&2
+      exit 1
+    fi
+    return 0
+    ;;
   esac
 
   printf '{"name":%s,"services":{' "$(json "$project")"

@@ -172,10 +172,10 @@ const keepingSecrets = (args: readonly string[], config: number) => {
  * compose's own options nor the value of one. Without one, compose only
  * prints its usage, so the run needs neither the lock nor the daemon. `-f`,
  * `--file`, `-p`, and `--project-name` before it are refused, since pacca
- * passes the stack's file and project itself. After an option pacca does not know, pacca cannot be
- * sure which argument is the subcommand: it then refuses those four anywhere,
- * takes the lock, and treats an argument that is exactly `config` as the
- * subcommand when it adds `--no-env-resolution`.
+ * passes the stack's file and project itself. After an option pacca does not
+ * know, pacca cannot be sure which argument is the subcommand: it then
+ * refuses those four anywhere, takes the lock, and treats an argument that is
+ * exactly `config` as the subcommand when it adds `--no-env-resolution`.
  */
 export const readComposeArgs = (raw: readonly string[]) => {
   const [only, ...more] = raw;
