@@ -12,7 +12,7 @@ import path from "node:path";
 
 import { STAMP, stampText } from "../domain/install.ts";
 import type { OutputSight } from "../domain/install.ts";
-import { CHECKOUT_FILES } from "../domain/recipes.ts";
+import { CHECKOUT_FILES, recipesOf } from "../domain/recipes.ts";
 import type { OutputDir } from "../domain/recipes.ts";
 import { unlessGone } from "./files.ts";
 
@@ -33,6 +33,16 @@ export const readCheckoutTexts = async (checkout: string) => {
       text === null ? [] : [[name, text] as const]
     )
   );
+};
+
+/** Whether the checkout's files declare packages for `pacca install`. */
+export const declaresPackages = async (checkout: string) => {
+  const { fault, recipes } = recipesOf(
+    checkout,
+    await readCheckoutTexts(checkout)
+  );
+
+  return recipes.length > 0 || fault !== null;
 };
 
 export const fingerprintOf = (text: string) =>

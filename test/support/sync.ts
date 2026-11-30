@@ -26,6 +26,10 @@ export const headerOf = (
 export const lines = (...texts: readonly string[]) =>
   texts.map((line) => `${line}\n`).join("");
 
+/** The note after a new worktree whose files declare packages. */
+export const packagesNoteOf = (repo: TestRepo) =>
+  `! ${repo}  \`pacca install ${repo}\` installs the packages the new worktree declares\n`;
+
 /** What a repository's link holds, or null when it has none. */
 export const linkOf = (workspace: string, repo: TestRepo) => {
   const link = path.join(workspace, ".pacca", "checkouts", repo);

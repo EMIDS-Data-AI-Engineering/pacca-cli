@@ -4,11 +4,13 @@ import path from "node:path";
 import { exists } from "../adapters/files.ts";
 import { createGit, showGitTails } from "../adapters/git.ts";
 import type { Git } from "../adapters/git.ts";
+import { declaresPackages } from "../adapters/install-files.ts";
 import { linkFile, pointLink, readLinkSlot } from "../adapters/links.ts";
 import type { Runner } from "../adapters/run.ts";
 import { workspaceFlag } from "../adapters/workspace.ts";
 import type { Branch } from "../domain/branch.ts";
-import { doneLine, stepHeader } from "../domain/lines.ts";
+import { packagesNote } from "../domain/install-view.ts";
+import { doneLine, noteLine, stepHeader } from "../domain/lines.ts";
 import { planCheckout, worktreeName } from "../domain/link.ts";
 import type { Found, LinkRequest } from "../domain/link.ts";
 import { PaccaError } from "../domain/problems.ts";
@@ -153,6 +155,10 @@ const linkTo = async ({
         styles
       )
     );
+
+    if (await declaresPackages(checkoutDir)) {
+      say((styles) => noteLine(packagesNote(repo), styles));
+    }
   }
 
   const checkout = await realpath(await git.topLevelOf(repo, checkoutDir));

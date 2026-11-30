@@ -19,6 +19,7 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { outputStateOf, STAMP, stampText } from "../domain/install.ts";
 import type { OutputDir } from "../domain/recipes.ts";
 import {
+  declaresPackages,
   finishOutput,
   readOutput,
   removeOutput,
@@ -70,6 +71,40 @@ const stateFor = async (
   dir: OutputDir,
   fingerprint: string
 ) => outputStateOf(await readOutput(checkout, dir), fingerprint);
+
+describe(declaresPackages, () => {
+  it.each([
+    { declares: false, files: {}, what: "no files" },
+    {
+      declares: false,
+      files: { "pyproject.toml": "[tool.ruff]\nline-length = 88\n" },
+      what: "a pyproject.toml of tool settings only",
+    },
+    {
+      declares: true,
+      files: { "requirements.txt": "fastapi\n" },
+      what: "a requirements.txt",
+    },
+    {
+      declares: true,
+      files: { "package-lock.json": "{}", "package.json": "{}" },
+      what: "a package-lock.json",
+    },
+    {
+      declares: true,
+      files: { "pyproject.toml": "[project\nname = 'x'\n" },
+      what: "a pyproject.toml that is not TOML, which `pacca install` reports",
+    },
+  ])("gives $declares for $what", async ({ declares, files }) => {
+    const checkout = makeCheckout();
+
+    for (const [name, text] of Object.entries(files)) {
+      writeFileSync(path.join(checkout, name), text);
+    }
+
+    await expect(declaresPackages(checkout)).resolves.toBe(declares);
+  });
+});
 
 describe(readOutput, () => {
   it.each([

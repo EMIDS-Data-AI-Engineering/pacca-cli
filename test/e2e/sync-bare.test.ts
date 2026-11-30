@@ -15,10 +15,12 @@ import {
   headerOf,
   lines,
   linkOf,
+  packagesNoteOf,
 } from "../support/sync.ts";
 import { makeRepos } from "../support/workspaces.ts";
 
 const AGENT_RUNNER = "pacca-agent-runner";
+const REQUIREMENTS = "pacca-requirements";
 
 describe("pacca sync in a bare layout", () => {
   it("links the worktree on the target branch, beside a plain clone", () => {
@@ -59,11 +61,37 @@ describe("pacca sync in a bare layout", () => {
     }).toStrictEqual({
       links: [`../../${CORTEX_API}/local`, `../../${AGENT_RUNNER}/dev`],
       status: 0,
-      stderr: `${headerOf(".", { branch: "local", fallback: "dev" })}✓ pacca-cortex-api  added a worktree for local at pacca-cortex-api/local\n`,
+      stderr: `${headerOf(".", { branch: "local", fallback: "dev" })}✓ pacca-cortex-api  added a worktree for local at pacca-cortex-api/local\n${packagesNoteOf(CORTEX_API)}`,
       stdout: lines(
         `✓ pacca-cortex-api    local  ${repos.shaOf(path.join(api, "local"))}`,
         `✓ pacca-agent-runner  dev    ${repos.shaOf(path.join(runner, "dev"))}  no 'local' branch`
       ),
+    });
+  });
+
+  it("notes `pacca install` after a new worktree only where its files declare packages", () => {
+    const sandbox = makeWorkspaceSandbox();
+    const repos = makeRepos(sandbox);
+
+    repos.bare(CORTEX_API, ["dev"]);
+    repos.bare(CORTEX_UI, ["dev"]);
+    repos.bare(REQUIREMENTS, ["dev"]);
+
+    const { status, stderr } = pacca(
+      ["sync", "cortex-api", "cortex-ui", "requirements"],
+      { sandbox, env: { PACCA_BRANCH: "local", PACCA_FALLBACK_BRANCH: "dev" } }
+    );
+
+    expect({ status, stderr }).toStrictEqual({
+      status: 0,
+      stderr: [
+        headerOf(".", { branch: "local", fallback: "dev" }),
+        `✓ ${CORTEX_API}  added a worktree for local at ${CORTEX_API}/local\n`,
+        packagesNoteOf(CORTEX_API),
+        `✓ ${CORTEX_UI}  added a worktree for local at ${CORTEX_UI}/local\n`,
+        packagesNoteOf(CORTEX_UI),
+        `✓ ${REQUIREMENTS}  added a worktree for local at ${REQUIREMENTS}/local\n`,
+      ].join(""),
     });
   });
 

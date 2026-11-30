@@ -26,6 +26,7 @@ import { lockOf } from "../support/lock.ts";
 import { napping, readState, STOPPING, WAITING } from "../support/naps.ts";
 import { REPO_NAMES } from "../support/repos.ts";
 import { makeStack } from "../support/stack.ts";
+import { packagesNoteOf } from "../support/sync.ts";
 import { makeRepos, snapshotOf } from "../support/workspaces.ts";
 
 const CORTEX_API = "pacca-cortex-api";
@@ -187,7 +188,7 @@ describe("pacca link", () => {
       head: fetched,
       held: "../../pacca-cortex-api/feature_x",
       status: 0,
-      stderr: `${header("feature/x")}✓ pacca-cortex-api  added a worktree for feature/x at pacca-cortex-api/feature_x, tracking origin/feature/x as of the last fetch\n`,
+      stderr: `${header("feature/x")}✓ pacca-cortex-api  added a worktree for feature/x at pacca-cortex-api/feature_x, tracking origin/feature/x as of the last fetch\n${packagesNoteOf(CORTEX_API)}`,
       upstream: "origin/feature/x",
     });
   });
@@ -211,7 +212,7 @@ describe("pacca link", () => {
       head: repos.git(dir, ["rev-parse", "refs/heads/local"]).trim(),
       held: "../../pacca-cortex-api/local",
       status: 0,
-      stderr: `${header("local")}✓ pacca-cortex-api  added a worktree for local at pacca-cortex-api/local\n`,
+      stderr: `${header("local")}✓ pacca-cortex-api  added a worktree for local at pacca-cortex-api/local\n${packagesNoteOf(CORTEX_API)}`,
     });
   });
 

@@ -4,6 +4,7 @@ import path from "node:path";
 import { exists } from "../adapters/files.ts";
 import { createGit, readGitVersion, showGitTails } from "../adapters/git.ts";
 import type { Git, Retrying } from "../adapters/git.ts";
+import { declaresPackages } from "../adapters/install-files.ts";
 import { pointLink, readLinkSlot, linkFile } from "../adapters/links.ts";
 import type { Runner } from "../adapters/run.ts";
 import {
@@ -13,6 +14,7 @@ import {
 } from "../adapters/workspace.ts";
 import { plural, shellCommand } from "../domain/format.ts";
 import { gitWords } from "../domain/git-words.ts";
+import { packagesNote } from "../domain/install-view.ts";
 import { doneLine, noteLine, stepHeader } from "../domain/lines.ts";
 import { planCheckout, worktreeName } from "../domain/link.ts";
 import { PaccaError } from "../domain/problems.ts";
@@ -208,6 +210,10 @@ const findCheckout = async (
       styles
     )
   );
+
+  if (await declaresPackages(at)) {
+    say((styles) => noteLine(packagesNote(repo), styles));
+  }
 
   return at;
 };

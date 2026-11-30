@@ -90,6 +90,10 @@ export const removeRowLine = (
   return `${repo.padEnd(width)}  ${texts.length === 0 ? "nothing pacca installed is here" : texts.join("; ")}\n`;
 };
 
+/** The note after a new worktree whose files declare packages. */
+export const packagesNote = (repo: string) =>
+  `${repo}  \`pacca install ${repo}\` installs the packages the new worktree declares`;
+
 /** The note for a UI whose image runs another Node major than the host. */
 export const nodeNote = ({
   host,
