@@ -356,4 +356,21 @@ describe("the codes up adds", () => {
 
     expect(fix).toBe("run `pacca up --sync`");
   });
+
+  it("says there is nothing to stop, and how to make the compose file appear, when the checkout lacks it", () => {
+    const { fix, message } = toDiagnostic(catalog, {
+      code: "PACCA_NOTHING_TO_STOP",
+      reason: {
+        file: "/w/pacca-control-plane/old/docker-compose.yml",
+        kind: "missing",
+      },
+      workspace: "/w",
+    });
+
+    expect({ fix, message }).toStrictEqual({
+      fix: "link pacca-control-plane to a branch whose checkout has docker-compose.yml with `pacca link pacca-control-plane <branch>`, then run `pacca down` again. Or, if the stack runs from another workspace, stop it with `pacca -C <workspace> down`",
+      message:
+        "there is nothing to stop in the workspace '/w': pacca-control-plane's checkout has no compose file '/w/pacca-control-plane/old/docker-compose.yml'",
+    });
+  });
 });

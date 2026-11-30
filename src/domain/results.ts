@@ -208,3 +208,5 @@ export type UpResult = Result<{
   readonly missingEnvFiles: readonly MissingEnvFile[];
   readonly hints: readonly Hint[];
 }>;
+
+export type DownResult = Result<{ readonly project: string }>;

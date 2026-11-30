@@ -3,6 +3,7 @@ import { Command, CommanderError } from "@commander-js/extra-typings";
 import pkg from "../../package.json" with { type: "json" };
 import { runCompose } from "../actions/compose.ts";
 import { doctor } from "../actions/doctor.ts";
+import { down } from "../actions/down.ts";
 import { install, removeInstalls } from "../actions/install.ts";
 import { link } from "../actions/link.ts";
 import { readLogs, showLogs } from "../actions/logs.ts";
@@ -27,6 +28,7 @@ import { describeProblem, envelopeError } from "../diagnostics/report.ts";
 import { NEEDS } from "../domain/commands.ts";
 import type { CommandName, Tolerable } from "../domain/commands.ts";
 import { renderDoctor } from "../domain/doctor-view.ts";
+import { renderDown } from "../domain/down-view.ts";
 import { failed, renderEnvelope, succeeded } from "../domain/envelope.ts";
 import type { Json } from "../domain/envelope.ts";
 import { noteLine } from "../domain/lines.ts";
@@ -197,6 +199,12 @@ const ACTIONS: Actions = {
     finish(
       { ...(await doctor(context)), resultOnFailure: "keep" },
       renderDoctor
+    );
+  },
+  down: async (context, finish) => {
+    finish(
+      { ...(await down(context)), resultOnFailure: "leave-out" },
+      renderDown
     );
   },
   install: async (context, finish, request) => {

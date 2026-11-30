@@ -318,6 +318,10 @@ export interface ProblemFields {
     readonly repo: RepoName;
     readonly variant: Variant;
   };
+  readonly PACCA_NOTHING_TO_STOP: {
+    readonly reason: ComposeReason<"missing" | "no-checkout">;
+    readonly workspace: string;
+  };
   readonly PACCA_NOT_SYNCED: {
     readonly reason: NotSyncedReason;
     readonly variant: Variant;
@@ -413,6 +417,7 @@ export const EXIT_STATUS_BY_CODE = {
   PACCA_MIGRATION_FAILED: 1,
   PACCA_NO_CHECKOUT: 1,
   PACCA_NOT_IGNORED: 1,
+  PACCA_NOTHING_TO_STOP: 1,
   PACCA_NOT_SYNCED: 1,
   PACCA_NO_WORKSPACE: 2,
   PACCA_PAGE_SILENT: 1,

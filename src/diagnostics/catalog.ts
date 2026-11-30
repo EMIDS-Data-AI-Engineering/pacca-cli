@@ -414,6 +414,9 @@ const pageAt = ({ label, service, url }: Page) =>
 const notUpWhy = (services: readonly ServiceStatus[]) =>
   listOf(services.map((service) => `${service.name} ${reasonOf(service)}`));
 
+const STOP_ELSEWHERE =
+  "if the stack runs from another workspace, stop it with `pacca -C <workspace> down`";
+
 type Text<Code extends ProblemCode> = (fields: ProblemFields[Code]) => string;
 
 interface Entry<Code extends ProblemCode> {
@@ -771,6 +774,19 @@ export const ENTRIES: Entries = {
       `add \`${dir}/\` to the .gitignore in '${checkout}', or to git's info/exclude file, then run \`pacca ${variant} ${repo}\``,
     why: ({ checkout, dir, repo }) =>
       `${repo}: git does not ignore ${dir}/ in '${checkout}', so installing there would leave untracked files`,
+  },
+  PACCA_NOTHING_TO_STOP: {
+    example: {
+      code: "PACCA_NOTHING_TO_STOP",
+      reason: { kind: "no-checkout" },
+      workspace: EXAMPLE_WORKSPACE,
+    },
+    fix: ({ reason }) =>
+      reason.kind === "missing"
+        ? `${COMPOSE_FIX.missing}, then run \`pacca down\` again. Or, ${STOP_ELSEWHERE}`
+        : STOP_ELSEWHERE,
+    why: ({ reason, workspace }) =>
+      `there is nothing to stop in the workspace '${workspace}': ${composeWhy(reason)}`,
   },
   PACCA_NOT_SYNCED: {
     example: {

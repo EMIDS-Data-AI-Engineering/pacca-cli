@@ -280,6 +280,18 @@ Example:
 ╰▶ fix: add `node_modules/` to the .gitignore in '/home/you/pacca/pacca-cortex-ui/dev', or to git's info/exclude file, then run `pacca install pacca-cortex-ui`
 ```
 
+## PACCA_NOTHING_TO_STOP
+
+- Why: there is nothing to stop in the workspace '/home/you/pacca': pacca-control-plane has no checkout, so there is no compose file to read
+- Fix: if the stack runs from another workspace, stop it with `pacca -C <workspace> down`
+
+Example:
+
+```text
+[PACCA_NOTHING_TO_STOP] there is nothing to stop in the workspace '/home/you/pacca': pacca-control-plane has no checkout, so there is no compose file to read
+╰▶ fix: if the stack runs from another workspace, stop it with `pacca -C <workspace> down`
+```
+
 ## PACCA_NOT_SYNCED
 
 - Why: pacca-cortex-api has no checkout in the workspace '/home/you/pacca'

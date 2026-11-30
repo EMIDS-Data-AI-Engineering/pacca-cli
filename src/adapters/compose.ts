@@ -129,9 +129,20 @@ export const openStack = async ({
       tail: ran.tail,
     });
 
+  const step = async (
+    args: readonly string[],
+    override: string | null = null
+  ) =>
+    await runner.run(
+      "docker",
+      [...stackArgs, ...(override === null ? [] : ["-f", override]), ...args],
+      { ...at, env, stdout: { kind: "progress" } }
+    );
+
   return {
     file,
     plane,
+    step,
     variables,
     attached: async (request: ComposeRequest, override: string | null) => {
       const status = await runner.attach(
@@ -203,12 +214,13 @@ export const openStack = async ({
             }) satisfies RepoPlace
         )
       ),
-    step: async (args: readonly string[], override: string | null = null) =>
-      await runner.run(
-        "docker",
-        [...stackArgs, ...(override === null ? [] : ["-f", override]), ...args],
-        { ...at, env, stdout: { kind: "progress" } }
-      ),
+    stepOrFail: async (args: readonly string[]) => {
+      const ran = await step(args);
+
+      if (ran.code !== 0) {
+        throw await failed(args, ran);
+      }
+    },
     variableNames: async () => {
       const ran = await compose([
         "config",
