@@ -2,6 +2,13 @@ export type WorkspaceSource = "enclosing" | "flag" | "saved" | "variable";
 
 export type WorkspaceState = "missing" | "other" | "workspace";
 
+export const WORKSPACE_SOURCE = {
+  enclosing: "the current directory or above",
+  flag: "-C",
+  saved: "the saved config",
+  variable: "PACCA_WORKSPACE",
+} as const satisfies Record<WorkspaceSource, string>;
+
 export interface WorkspaceChoice {
   readonly dir: string;
   readonly from: WorkspaceSource;

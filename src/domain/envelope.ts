@@ -40,13 +40,22 @@ export const succeeded = <Result extends Json>(
     result,
   }) satisfies Envelope<Result>;
 
-export const failed = (name: string | null, errors: Errors) =>
-  ({
+export const failed = <Result extends Json = never>(
+  name: string | null,
+  errors: Errors,
+  result?: Result
+) => {
+  const envelope = {
     schemaVersion: 1,
     command: name,
     ok: false,
     errors,
-  }) satisfies Envelope<never>;
+  } satisfies Envelope<Result>;
+
+  return result === undefined
+    ? envelope
+    : ({ ...envelope, result } satisfies Envelope<Result>);
+};
 
 export const renderEnvelope = <Result extends Json>(
   envelope: Envelope<Result>

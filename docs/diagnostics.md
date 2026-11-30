@@ -4,6 +4,18 @@
 
 Each section is one code that pacca prints when a run ends with an error. pacca links each error to its section.
 
+## PACCA_DOCTOR_FAILED
+
+- Why: the doctor checks 'settings' and 'workspace' failed
+- Fix: follow each failed check's fix, then run `pacca doctor` again
+
+Example:
+
+```text
+[PACCA_DOCTOR_FAILED] the doctor checks 'settings' and 'workspace' failed
+╰▶ fix: follow each failed check's fix, then run `pacca doctor` again
+```
+
 ## PACCA_INVALID_CONFIG
 
 - Why: config file '/home/you/.config/pacca/config.json' has branch "feature/", which is not a valid branch name

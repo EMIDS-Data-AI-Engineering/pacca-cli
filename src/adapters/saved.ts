@@ -118,13 +118,19 @@ export const readConfig = async (env: Env) => {
   const read = await readText(file);
 
   if (!("error" in read)) {
-    return parseConfig(file, read.text);
+    return { ...parseConfig(file, read.text), exists: true, file };
   }
 
-  return outcome(
-    hasErrorCode(read.error, "ENOENT")
-      ? []
-      : [{ ...invalid(file, { kind: "unreadable" }), cause: read.error }],
-    NOTHING_SAVED
-  );
+  const exists = !hasErrorCode(read.error, "ENOENT");
+
+  return {
+    ...outcome(
+      exists
+        ? [{ ...invalid(file, { kind: "unreadable" }), cause: read.error }]
+        : [],
+      NOTHING_SAVED
+    ),
+    exists,
+    file,
+  };
 };

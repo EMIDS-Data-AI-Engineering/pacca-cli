@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,17 +60,56 @@ export const makeWorkspaceSandbox = () => {
   return sandbox;
 };
 
+export const writeConfig = (file: string, text: string) => {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+};
+
 export const inWorkspace = () => ({ sandbox: makeWorkspaceSandbox() });
+
+export const REPO_NAMES = [
+  "pacca-control-plane",
+  "pacca-infrastructure",
+  "pacca-cortex-api",
+  "pacca-cortex-ui",
+  "pacca-synapse-api",
+  "pacca-synapse-ui",
+  "pacca-connector-work-items",
+  "pacca-connector-code",
+  "pacca-connector-notifications",
+  "pacca-connector-inference",
+  "pacca-requirements",
+  "pacca-container-orchestrator",
+  "pacca-agent-runner",
+] as const;
+
+export const makeCheckouts = (
+  workspace: string,
+  repos: readonly string[] = REPO_NAMES
+) => {
+  for (const repo of repos) {
+    mkdirSync(path.join(workspace, repo, "dev"), { recursive: true });
+    symlinkSync(
+      path.join("..", "..", repo, "dev"),
+      path.join(workspace, ".pacca", "checkouts", repo)
+    );
+  }
+};
 
 export type Env = Readonly<Record<string, string | null>>;
 
 export interface Run {
+  readonly cwd?: string;
   readonly env?: Env;
   readonly sandbox?: Sandbox;
 }
 
-export const processOptions = ({ env = {}, sandbox = makeSandbox() }: Run) => ({
-  cwd: sandbox.cwd,
+export const processOptions = ({
+  cwd,
+  env = {},
+  sandbox = makeSandbox(),
+}: Run) => ({
+  cwd: cwd ?? sandbox.cwd,
   env: Object.fromEntries(
     Object.entries({
       HOME: sandbox.home,

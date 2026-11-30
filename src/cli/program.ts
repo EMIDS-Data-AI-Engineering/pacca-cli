@@ -1,6 +1,7 @@
 import { Command, CommanderError } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
+import { doctor } from "../actions/doctor.ts";
 import type { Host } from "../adapters/host.ts";
 import { watchPipes } from "../adapters/output.ts";
 import { readConfig } from "../adapters/saved.ts";
@@ -9,13 +10,17 @@ import { chooseWorkspace } from "../adapters/workspace.ts";
 import { createCatalog } from "../diagnostics/catalog.ts";
 import { describeProblem, envelopeError } from "../diagnostics/report.ts";
 import { NEEDS } from "../domain/commands.ts";
+import type { CommandName, Tolerable } from "../domain/commands.ts";
+import { renderDoctor } from "../domain/doctor-view.ts";
 import { failed, renderEnvelope, succeeded } from "../domain/envelope.ts";
+import type { Json } from "../domain/envelope.ts";
 import { EXIT_STATUS_BY_STOP } from "../domain/exit.ts";
 import { exitStatusOf, PaccaError } from "../domain/problems.ts";
 import type { Problem, Problems } from "../domain/problems.ts";
 import { parseRepoNames } from "../domain/repos.ts";
 import { readSettings } from "../domain/settings.ts";
 import type { Env, SavedSettings } from "../domain/settings.ts";
+import type { Styles } from "../domain/styles.ts";
 import { workspaceProblems } from "../domain/workspace.ts";
 import type { WorkspaceLookup } from "../domain/workspace.ts";
 import {
@@ -92,14 +97,17 @@ export const prepare = (
   const read = readSettings(settings, env, config.saved);
   const needs = NEEDS[variant];
 
-  const [first, ...rest] = [
+  const problems = [
     ...named.problems,
     ...read.problems,
     ...config.problems,
     ...workspaceProblems(needs.workspace, workspace),
-  ].filter(
-    ({ code }) => !needs.runsDespite.some((despite) => despite === code)
-  );
+  ];
+
+  const tolerated = (problem: Problem): problem is Problem<Tolerable> =>
+    needs.runsDespite.some((code) => code === problem.code);
+
+  const [first, ...rest] = problems.filter((problem) => !tolerated(problem));
 
   if (first !== undefined) {
     throw new PaccaError([first, ...rest]);
@@ -108,12 +116,36 @@ export const prepare = (
   return {
     repos: named.names,
     settings: read.settings,
-    workspace: workspace.chosen,
+    tolerated: problems.filter(tolerated),
+    workspace,
   };
 };
 
-const notBuilt =
-  (host: Pick<Host, "cwd" | "env">) => async (invocation: Invocation) => {
+interface Outcome<Result extends Json> {
+  readonly problems: readonly Problem[];
+  readonly value: Result;
+}
+
+type Finish = <Result extends Json>(
+  outcome: Outcome<Result>,
+  render: (result: Result, styles: Styles) => string
+) => void;
+
+type Context = ReturnType<typeof prepare> & {
+  readonly config: Awaited<ReturnType<typeof readConfig>>;
+};
+
+const ACTIONS: Partial<
+  Record<CommandName, (context: Context, finish: Finish) => Promise<void>>
+> = {
+  doctor: async (context, finish) => {
+    finish(await doctor(context), renderDoctor);
+  },
+};
+
+const execute =
+  (host: Pick<Host, "cwd" | "env">, finish: Finish) =>
+  async (invocation: Invocation) => {
     const config = await readConfig(host.env);
 
     const workspace = await chooseWorkspace({
@@ -123,9 +155,14 @@ const notBuilt =
       variable: host.env.PACCA_WORKSPACE,
     });
 
-    prepare(invocation, { config, workspace, env: host.env });
+    const prepared = prepare(invocation, { config, workspace, env: host.env });
+    const action = ACTIONS[invocation.command];
 
-    throw new Error(`\`pacca ${invocation.command}\` is not built yet`);
+    if (action === undefined) {
+      throw new Error(`\`pacca ${invocation.command}\` is not built yet`);
+    }
+
+    await action({ ...prepared, config }, finish);
   };
 
 export const runCli = async (
@@ -142,6 +179,44 @@ export const runCli = async (
   const { command, json } = scanArgs(host.args);
   const catalog = createCatalog(docsFile);
 
+  const answer = ([first, ...rest]: Problems, result?: Json) => {
+    if (json) {
+      host.stdout.write(
+        renderEnvelope(
+          failed(
+            command,
+            [envelopeError(first), ...rest.map(envelopeError)],
+            result
+          )
+        )
+      );
+    }
+
+    host.setExitStatus(exitStatusOf([first, ...rest]));
+  };
+
+  const fail = (problems: Problems, result?: Json) => {
+    answer(problems, result);
+
+    for (const problem of problems) {
+      host.stderr.write(
+        `${describeProblem(catalog, problem, streamStyles(host.env, host.stderr))}\n`
+      );
+    }
+  };
+
+  const finish: Finish = ({ problems: [first, ...rest], value }, render) => {
+    if (!json) {
+      host.stdout.write(render(value, streamStyles(host.env, host.stdout)));
+    }
+
+    if (first !== undefined) {
+      fail([first, ...rest], value);
+    } else if (json) {
+      host.stdout.write(renderEnvelope(succeeded(command, value)));
+    }
+  };
+
   const program = createProgram(
     {
       colours: {
@@ -151,30 +226,8 @@ export const runCli = async (
       stderr: host.stderr,
       stdout: host.stdout,
     },
-    notBuilt(host)
+    execute(host, finish)
   );
-
-  const answer = ([first, ...rest]: Problems) => {
-    if (json) {
-      host.stdout.write(
-        renderEnvelope(
-          failed(command, [envelopeError(first), ...rest.map(envelopeError)])
-        )
-      );
-    }
-
-    host.setExitStatus(exitStatusOf([first, ...rest]));
-  };
-
-  const fail = (problems: Problems) => {
-    answer(problems);
-
-    for (const problem of problems) {
-      host.stderr.write(
-        `${describeProblem(catalog, problem, streamStyles(host.env, host.stderr))}\n`
-      );
-    }
-  };
 
   try {
     await program.parseAsync(host.args, { from: "user" });

@@ -177,21 +177,32 @@ describe("preparing a run", () => {
   });
 
   it.each([{ args: ["doctor"] }, { args: ["setup", "--remove"] }])(
-    "pacca $args runs with an invalid setting and an invalid config",
+    "pacca $args runs with an invalid setting and an invalid config, and keeps both",
     async ({ args }) => {
-      await expect(
-        problemsOf(args, {
-          configProblems: [BROKEN_CONFIG],
-          env: { PACCA_JOBS: "0" },
-        })
-      ).resolves.toStrictEqual([]);
+      const { tolerated } = await prepared(args, {
+        configProblems: [BROKEN_CONFIG],
+        env: { PACCA_JOBS: "0" },
+      });
+
+      expect(tolerated).toStrictEqual([
+        {
+          code: "PACCA_INVALID_SETTING",
+          from: "variable",
+          name: "PACCA_JOBS",
+          reason: { kind: "jobs" },
+          value: "0",
+        },
+        BROKEN_CONFIG,
+      ]);
     }
   );
 
   it("pacca setup runs with an invalid config, which it replaces", async () => {
-    await expect(
-      problemsOf(["setup"], { configProblems: [BROKEN_CONFIG] })
-    ).resolves.toStrictEqual([]);
+    const { tolerated } = await prepared(["setup"], {
+      configProblems: [BROKEN_CONFIG],
+    });
+
+    expect(tolerated).toStrictEqual([BROKEN_CONFIG]);
   });
 
   it.each([
@@ -313,10 +324,10 @@ describe("preparing a run", () => {
     }
   );
 
-  it("returns the workspace it chose", async () => {
+  it("returns where it looked for the workspace and what it chose", async () => {
     const { workspace } = await prepared(["status"]);
 
-    expect(workspace).toStrictEqual(IN_A_WORKSPACE.chosen);
+    expect(workspace).toStrictEqual(IN_A_WORKSPACE);
   });
 
   it("checks setup's --branch and --fallback", async () => {

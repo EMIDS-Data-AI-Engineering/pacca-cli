@@ -1,6 +1,7 @@
 import { defineDiagnostics } from "nostics";
 import type { Diagnostic } from "nostics";
 
+import { listOf } from "../domain/format.ts";
 import type {
   ConfigReason,
   ConfigReasonKind,
@@ -10,11 +11,9 @@ import type {
   SettingReason,
 } from "../domain/problems.ts";
 import { REPOS, shortName } from "../domain/repos.ts";
-import type { WorkspaceSource } from "../domain/workspace.ts";
+import { WORKSPACE_SOURCE } from "../domain/workspace.ts";
 
-const LIST = new Intl.ListFormat("en", { type: "conjunction" });
-
-const REPO_LIST = LIST.format(REPOS.map((name) => shortName(name)));
+const REPO_LIST = listOf(REPOS.map((name) => shortName(name)));
 
 const reposFix = (closest: string | null) =>
   didYouMean(
@@ -55,13 +54,6 @@ const CONFIG_WHY: ConfigWhy = {
 const configWhy = <Kind extends ConfigReasonKind>(reason: ConfigReason<Kind>) =>
   CONFIG_WHY[reason.kind](reason);
 
-const WORKSPACE_SOURCE = {
-  enclosing: "the current directory or above",
-  flag: "-C",
-  saved: "the saved config",
-  variable: "PACCA_WORKSPACE",
-} as const satisfies Record<WorkspaceSource, string>;
-
 const didYouMean = (closest: string | null, rest: string) =>
   closest === null
     ? rest
@@ -78,6 +70,15 @@ interface Entry<Code extends ProblemCode> {
 type Entries = { readonly [Code in ProblemCode]: Entry<Code> };
 
 export const ENTRIES: Entries = {
+  PACCA_DOCTOR_FAILED: {
+    example: { checks: ["settings", "workspace"], code: "PACCA_DOCTOR_FAILED" },
+    fix: () => "follow each failed check's fix, then run `pacca doctor` again",
+    why: ({ checks }) => {
+      const names = listOf(checks.map((id) => `'${id}'`));
+
+      return `the doctor check${checks.length === 1 ? "" : "s"} ${names} failed`;
+    },
+  },
   PACCA_INVALID_CONFIG: {
     example: {
       code: "PACCA_INVALID_CONFIG",

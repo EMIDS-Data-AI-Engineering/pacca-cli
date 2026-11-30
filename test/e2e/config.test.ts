@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -7,14 +7,10 @@ import {
   makeWorkspaceSandbox,
   pacca,
   problemText,
+  writeConfig,
 } from "../support/helpers.ts";
 
 const FIX = "fix it, or delete it and run `pacca setup` again";
-
-const writeConfig = (file: string, text: string) => {
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, text);
-};
 
 const brokenConfig = () => {
   const sandbox = makeWorkspaceSandbox();

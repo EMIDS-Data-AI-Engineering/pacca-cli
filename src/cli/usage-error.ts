@@ -3,10 +3,9 @@ import type {
   CommandUnknownOpts,
 } from "@commander-js/extra-typings";
 
+import { listOf } from "../domain/format.ts";
 import type { Problem } from "../domain/problems.ts";
 import { unknownCommand } from "./commands.ts";
-
-const ARGUMENT_LIST = new Intl.ListFormat("en", { type: "conjunction" });
 
 const unexpectedArguments = ({
   args,
@@ -14,7 +13,7 @@ const unexpectedArguments = ({
 }: Pick<CommandUnknownOpts, "args" | "registeredArguments">) => {
   const extra = args.slice(registeredArguments.length).map((arg) => `'${arg}'`);
 
-  return `unexpected argument${extra.length === 1 ? "" : "s"} ${ARGUMENT_LIST.format(extra)}`;
+  return `unexpected argument${extra.length === 1 ? "" : "s"} ${listOf(extra)}`;
 };
 
 export const usageProblem = (

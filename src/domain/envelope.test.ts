@@ -20,4 +20,10 @@ describe(renderEnvelope, () => {
       `{"schemaVersion":1,"command":null,"ok":false,"errors":[${JSON.stringify(ERROR)}]}\n`
     );
   });
+
+  it("writes a failure with its errors, then the result it still has", () => {
+    expect(renderEnvelope(failed("doctor", [ERROR], { checks: [] }))).toBe(
+      `{"schemaVersion":1,"command":"doctor","ok":false,"errors":[${JSON.stringify(ERROR)}],"result":{"checks":[]}}\n`
+    );
+  });
 });

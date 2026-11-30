@@ -1,9 +1,13 @@
-import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeSandbox, pacca, problemText } from "../support/helpers.ts";
+import {
+  makeSandbox,
+  pacca,
+  problemText,
+  writeConfig,
+} from "../support/helpers.ts";
 
 const FIX =
   "name a workspace with -C <dir>, or run `pacca setup` inside one to save it";
@@ -79,8 +83,7 @@ describe("the workspace", () => {
   it("names a saved workspace that is no longer one", () => {
     const sandbox = makeSandbox();
 
-    mkdirSync(path.dirname(sandbox.configFile), { recursive: true });
-    writeFileSync(
+    writeConfig(
       sandbox.configFile,
       JSON.stringify({ workspace: sandbox.home })
     );

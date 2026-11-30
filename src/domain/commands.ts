@@ -20,11 +20,13 @@ export type CommandName = (typeof COMMAND_NAMES)[number];
 
 export type Variant = CommandName | "setup --remove" | "up --sync";
 
+export type Tolerable = Extract<
+  ProblemCode,
+  "PACCA_INVALID_CONFIG" | "PACCA_INVALID_SETTING"
+>;
+
 interface Needs {
-  readonly runsDespite: readonly Extract<
-    ProblemCode,
-    "PACCA_INVALID_CONFIG" | "PACCA_INVALID_SETTING"
-  >[];
+  readonly runsDespite: readonly Tolerable[];
   readonly workspace: WorkspaceNeed;
 }
 

@@ -1,21 +1,28 @@
-import { stat } from "node:fs/promises";
+import { lstat, readlink, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { REPOS } from "../domain/repos.ts";
 import type { WorkspaceLookup } from "../domain/workspace.ts";
 import { hasErrorCode } from "../utils/node-error.ts";
 
-const statOf = async (file: string) => {
+const GONE = ["ENOENT", "ENOTDIR"];
+
+const unlessGone = async <Value>(
+  read: Promise<Value>,
+  gone: readonly string[] = GONE
+) => {
   try {
-    return await stat(file);
+    return await read;
   } catch (error) {
-    if (hasErrorCode(error, "ENOENT") || hasErrorCode(error, "ENOTDIR")) {
+    if (gone.some((code) => hasErrorCode(error, code))) {
       return null;
     }
 
     throw error;
   }
 };
+
+const statOf = async (file: string) => await unlessGone(stat(file));
 
 const exists = async (file: string) => (await statOf(file)) !== null;
 
@@ -119,3 +126,34 @@ export const chooseWorkspace = async ({
     cwd,
   } satisfies WorkspaceLookup;
 };
+
+const checkoutOf = async (link: string) => {
+  const real = await unlessGone(realpath(link), [...GONE, "ELOOP"]);
+
+  if (real === null) {
+    return null;
+  }
+
+  const stats = await statOf(real);
+
+  return stats?.isDirectory() === true ? real : null;
+};
+
+export const readLinks = async (workspace: string) =>
+  await Promise.all(
+    REPOS.map(async (repo) => {
+      const file = path.join(workspace, ".pacca", "checkouts", repo);
+
+      const stats = await unlessGone(lstat(file));
+
+      if (stats?.isSymbolicLink() !== true) {
+        return { repo, link: null, checkout: null };
+      }
+
+      return {
+        repo,
+        link: await readlink(file),
+        checkout: await checkoutOf(file),
+      };
+    })
+  );

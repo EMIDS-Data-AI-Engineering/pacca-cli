@@ -1,4 +1,5 @@
 import type { ExitStatus } from "./exit.ts";
+import type { CheckId } from "./results.ts";
 import type { WorkspaceChoice } from "./workspace.ts";
 
 export type SettingReason =
@@ -32,6 +33,9 @@ export type ConfigReason<Kind extends ConfigReasonKind = ConfigReasonKind> = {
 }[Kind];
 
 export interface ProblemFields {
+  readonly PACCA_DOCTOR_FAILED: {
+    readonly checks: readonly [CheckId, ...CheckId[]];
+  };
   readonly PACCA_INVALID_CONFIG: {
     readonly file: string;
     readonly reason: ConfigReason;
@@ -72,6 +76,7 @@ export type Problem<Code extends ProblemCode = ProblemCode> = {
 }[Code];
 
 export const EXIT_STATUS_BY_CODE = {
+  PACCA_DOCTOR_FAILED: 1,
   PACCA_INVALID_CONFIG: 2,
   PACCA_INVALID_SETTING: 2,
   PACCA_NO_WORKSPACE: 2,
