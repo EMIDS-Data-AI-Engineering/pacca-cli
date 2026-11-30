@@ -3,9 +3,10 @@ import path from "node:path";
 
 import { describe, expect, inject, it } from "vite-plus/test";
 
-import { remoteOf } from "../fixture/build.ts";
+import { remoteOf, TEST_ORG } from "../fixture/build.ts";
 import { gitCalls } from "../support/calls.ts";
 import {
+  makeSandbox,
   makeWorkspaceSandbox,
   pacca,
   problemText,
@@ -16,8 +17,10 @@ import {
   branchIn,
   clonesOf,
   CORTEX_API,
+  CORTEX_UI,
   headerOf,
   lines,
+  reposIn,
   subcommandOf,
 } from "../support/sync.ts";
 import { makeRepos } from "../support/workspaces.ts";
@@ -133,6 +136,57 @@ describe("pacca sync over the network", () => {
       stderr: `${refused}\n${networkFailed(CORTEX_API, dir, FETCH, "exited with status 128", refused)}`,
       stdout: "",
     });
+  });
+
+  it("tries no other repository when the first cannot reach origin, so that a credential prompt comes once", () => {
+    const sandbox = makeSandbox();
+    const workspace = path.join(sandbox.cwd, "ws");
+    const url = `https://github.com/${TEST_ORG}/${CORTEX_API}.git`;
+    const refused = `fatal: Authentication failed for '${url}/'`;
+
+    const run = pacca(
+      ["sync", "-C", "ws", "cortex-api", "cortex-ui", "synapse-api"],
+      {
+        sandbox,
+        env: { PACCA_TEST_GIT_FAIL: "clone", PACCA_TEST_GIT_MESSAGE: refused },
+      }
+    );
+
+    expect({
+      ...run,
+      reached: gitCalls(sandbox).flatMap(({ args }) =>
+        reposIn(args, workspace)
+      ),
+    }).toStrictEqual({
+      reached: [CORTEX_API],
+      status: 1,
+      stderr: `${headerOf("ws")}${lines(
+        refused,
+        `! did not try 2 more repositories, because ${CORTEX_API} could not reach origin`
+      )}${networkFailed(
+        CORTEX_API,
+        workspace,
+        `\`git clone -q -- ${url} ${path.join(workspace, CORTEX_API)}\``,
+        "exited with status 128",
+        refused
+      )}`,
+      stdout: "",
+    });
+  });
+
+  it("still reaches origin for the rest when the first fails for a reason of its own", () => {
+    const { sandbox } = clonesOf([CORTEX_UI, "dev"]);
+
+    pacca(["--quiet", "sync", "cortex-api", "cortex-ui"], {
+      sandbox,
+      env: { PACCA_USE: "cortex-api=nowhere" },
+    });
+
+    expect(
+      gitCalls(sandbox).flatMap(({ args }) =>
+        subcommandOf(args) === "fetch" ? reposIn(args, sandbox.cwd) : []
+      )
+    ).toStrictEqual([CORTEX_API, CORTEX_UI]);
   });
 
   it("names every repository that fails, each with git's words, and touches no checkout", () => {

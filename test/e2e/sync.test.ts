@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -12,6 +13,7 @@ import { text } from "node:stream/consumers";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { TEST_ORG } from "../fixture/build.ts";
 import { dockerCalls, gitCalls } from "../support/calls.ts";
 import {
   MAIN,
@@ -19,8 +21,10 @@ import {
   pacca,
   problemText,
   processOptions,
+  startPacca,
 } from "../support/helpers.ts";
 import { lockOf } from "../support/lock.ts";
+import { napping, readState, STOPPING } from "../support/naps.ts";
 import { REPO_NAMES } from "../support/repos.ts";
 import {
   AGAIN,
@@ -40,6 +44,22 @@ import { makeRepos, snapshotOf } from "../support/workspaces.ts";
 const SYNAPSE_API = "pacca-synapse-api";
 
 const IGNORED = ".bare/\n.git\n";
+
+const MERGE_REFUSED = "fatal: Not possible to fast-forward, aborting.";
+
+const FAILING_MERGE = {
+  PACCA_TEST_GIT_FAIL: "merge",
+  PACCA_TEST_GIT_FAIL_MATCH: CORTEX_UI,
+  PACCA_TEST_GIT_MESSAGE: MERGE_REFUSED,
+};
+
+const mergeFailed = (dir: string) => ({
+  fix: "fix what git reported for pacca-cortex-ui, then run `pacca sync` again",
+  message: `pacca-cortex-ui: \`git merge -q --ff-only origin/dev\` in '${dir}' exited with status 128: ${MERGE_REFUSED}`,
+});
+
+const authFailed = (repo: string) =>
+  `fatal: Authentication failed for 'https://github.com/${TEST_ORG}/${repo}.git/'`;
 
 describe("pacca sync from nothing", () => {
   it("makes the workspace -C names, clones and links every repository, runs the first alone, and never calls docker", () => {
@@ -61,6 +81,10 @@ describe("pacca sync from nothing", () => {
       status,
       stderr,
       stdout,
+      cloned: calls
+        .filter(({ args }) => subcommandOf(args) === "clone")
+        .flatMap(({ args }) => args.slice(-2, -1))
+        .toSorted(),
       docker: dockerCalls(sandbox),
       firstAlone: calls
         .slice(0, firstOther)
@@ -68,6 +92,9 @@ describe("pacca sync from nothing", () => {
       ignore: readFileSync(path.join(workspace, ".ignore"), "utf-8"),
       links: REPO_NAMES.map((repo) => linkOf(workspace, repo)),
     }).toStrictEqual({
+      cloned: REPO_NAMES.map(
+        (repo) => `https://github.com/${TEST_ORG}/${repo}.git`
+      ).toSorted(),
       docker: [],
       firstAlone: ["clone", "fetch", "ls-remote"],
       ignore: IGNORED,
@@ -347,6 +374,86 @@ describe("pacca sync", () => {
       status: child.exitCode,
     }).toStrictEqual({ locked: false, status: 141, stderr: headerOf(".") });
   });
+
+  it.each([
+    { args: [], header: headerOf(".") },
+    { args: ["--quiet"], header: "" },
+  ])(
+    "prints the rows done before a step in phase 2 failed, git's own words, then the error, with $args",
+    ({ args, header }) => {
+      const { dirs, repos, sandbox } = clonesOf(
+        [CORTEX_API, "dev"],
+        [CORTEX_UI, "dev"]
+      );
+
+      const [api = "", ui = ""] = dirs;
+      const { fix, message } = mergeFailed(ui);
+
+      expect(
+        pacca([...args, "sync", "cortex-api", "cortex-ui"], {
+          sandbox,
+          env: FAILING_MERGE,
+        })
+      ).toStrictEqual({
+        status: 1,
+        stderr: `${header}${MERGE_REFUSED}\n${problemText("PACCA_GIT_FAILED", message, fix)}`,
+        stdout: lines(`✓ pacca-cortex-api  dev  ${repos.shaOf(api)}`),
+      });
+    }
+  );
+
+  it("keeps the rows done before phase 2 failed in the --json envelope", () => {
+    const { dirs, repos, sandbox } = clonesOf(
+      [CORTEX_API, "dev"],
+      [CORTEX_UI, "dev"]
+    );
+
+    const [api = "", ui = ""] = dirs;
+
+    const { status, stdout } = pacca(
+      ["--json", "sync", "cortex-api", "cortex-ui"],
+      { sandbox, env: FAILING_MERGE }
+    );
+
+    const envelope: unknown = JSON.parse(stdout);
+
+    expect({ envelope, status }).toStrictEqual({
+      envelope: {
+        command: "sync",
+        errors: [{ code: "PACCA_GIT_FAILED", ...mergeFailed(ui) }],
+        ok: false,
+        result: {
+          left: [],
+          repos: [
+            {
+              branch: "dev",
+              how: { kind: "planned" },
+              repo: CORTEX_API,
+              sha: repos.shaOf(api),
+            },
+          ],
+        },
+        schemaVersion: 1,
+      },
+      status: 1,
+    });
+  });
+
+  it("links a checkout relative to the workspace when -C reaches the workspace through a symlink", () => {
+    const { sandbox } = clonesOf([CORTEX_API, "dev"]);
+    const alias = path.join(sandbox.root, "alias");
+
+    symlinkSync(sandbox.cwd, alias);
+
+    const { status } = pacca(["sync", "-C", alias, "cortex-api"], {
+      sandbox,
+    });
+
+    expect({ status, link: linkOf(sandbox.cwd, CORTEX_API) }).toStrictEqual({
+      link: `../../${CORTEX_API}`,
+      status: 0,
+    });
+  });
 });
 
 describe("pacca sync --use", () => {
@@ -396,6 +503,35 @@ describe("pacca sync --use", () => {
         ),
         lines(`✓ pacca-cortex-api  dev  ${originSha(repos, dir, "dev")}`),
       ],
+    });
+  });
+
+  it("tracks a pinned branch that only origin has, even where git is told not to guess", () => {
+    const { dirs, repos, sandbox } = clonesOf([CORTEX_API, "dev"]);
+    const [dir = ""] = dirs;
+
+    const { status } = pacca(
+      ["sync", "cortex-api", "--use", "cortex-api=feature/x"],
+      {
+        sandbox,
+        env: {
+          GIT_CONFIG_COUNT: "2",
+          GIT_CONFIG_KEY_1: "checkout.guess",
+          GIT_CONFIG_VALUE_1: "false",
+        },
+      }
+    );
+
+    expect({
+      status,
+      branch: branchIn(repos, dir),
+      upstream: repos
+        .git(dir, ["rev-parse", "--abbrev-ref", "feature/x@{upstream}"])
+        .trim(),
+    }).toStrictEqual({
+      branch: "feature/x",
+      status: 0,
+      upstream: "origin/feature/x",
     });
   });
 
@@ -491,6 +627,55 @@ describe("the workspace sync makes", () => {
       ignore: readFileSync(path.join(ws, ".ignore"), "utf-8"),
       link: linkOf(ws, CORTEX_API),
     }).toStrictEqual({ ignore, link: `../../${CORTEX_API}`, status: 0 });
+  });
+
+  it("is locked once made, and the lock goes when a stop signal comes", async () => {
+    const sandbox = makeSandbox();
+    const lock = path.join(sandbox.cwd, "ws", ".pacca", "lock");
+
+    const { child, finished } = startPacca(["sync", "-C", "ws", "cortex-api"], {
+      sandbox,
+      env: { PACCA_TEST_GIT_SLOW: "clone" },
+    });
+
+    await napping(sandbox, "git");
+
+    const held = readFileSync(path.join(lock, "pid"), "utf-8");
+
+    child.kill("SIGTERM");
+
+    expect({
+      ...(await finished),
+      held,
+      locked: existsSync(lock),
+      signals: readState(sandbox, "git", "signals"),
+    }).toStrictEqual({
+      held: `${child.pid}\n`,
+      locked: false,
+      signals: "TERM\n",
+      status: 143,
+      stderr: `${headerOf("ws")}${STOPPING}`,
+      stdout: "",
+    });
+  });
+
+  it("is still found as a workspace after its first sync cannot reach origin", () => {
+    const sandbox = makeSandbox();
+
+    const failed = pacca(["--quiet", "sync", "-C", "ws", "cortex-api"], {
+      sandbox,
+      env: {
+        PACCA_TEST_GIT_FAIL: "clone",
+        PACCA_TEST_GIT_MESSAGE: authFailed(CORTEX_API),
+      },
+    });
+
+    const found = pacca(["--json", "status"], {
+      sandbox,
+      cwd: path.join(sandbox.cwd, "ws"),
+    });
+
+    expect([failed.status, found.status]).toStrictEqual([1, 0]);
   });
 
   it("is made in a directory PACCA_WORKSPACE names", () => {

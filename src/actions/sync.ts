@@ -11,7 +11,7 @@ import {
   makeWorkspaceDir,
   refuseNewWorkspace,
 } from "../adapters/workspace.ts";
-import { shellCommand } from "../domain/format.ts";
+import { plural, shellCommand } from "../domain/format.ts";
 import { gitWords } from "../domain/git-words.ts";
 import { doneLine, noteLine, stepHeader } from "../domain/lines.ts";
 import { planCheckout, worktreeName } from "../domain/link.ts";
@@ -335,7 +335,9 @@ const retryNote =
  * Clones or updates each chosen repository and points its link at the
  * checkout of its target branch. Phase 1 reaches origin for every repository,
  * the first alone and the rest some at a time, and changes no checkout. When
- * any repository fails it, every failure is reported and nothing else runs.
+ * the first cannot reach origin, the rest are not tried, so that a credential
+ * prompt appears only once. When any repository fails phase 1, every failure
+ * is reported and nothing else runs.
  * Phase 2 then works through the repositories one at a time in table order,
  * and hands each one's row to `row` as soon as it is done.
  */
@@ -418,10 +420,28 @@ export const syncRepos = async (
   };
 
   const [first, ...rest] = repos;
+  const head = first === undefined ? [] : [await fetchRepo(first)];
+
+  const unreachable = head.some(
+    (outcome) =>
+      "problems" in outcome &&
+      outcome.problems.some(({ code }) => code === "PACCA_GIT_NETWORK_FAILED")
+  );
+
+  if (unreachable && rest.length > 0) {
+    input.say((styles) =>
+      noteLine(
+        `did not try ${plural(rest.length, "more repository", "more repositories")}, because ${first} could not reach origin`,
+        styles
+      )
+    );
+  }
 
   const fetched = [
-    ...(first === undefined ? [] : [await fetchRepo(first)]),
-    ...(await mapInPool(rest, jobs ?? DEFAULT_JOBS.fetch, fetchRepo)),
+    ...head,
+    ...(unreachable
+      ? []
+      : await mapInPool(rest, jobs ?? DEFAULT_JOBS.fetch, fetchRepo)),
   ];
 
   const failures = fetched.flatMap((outcome) =>

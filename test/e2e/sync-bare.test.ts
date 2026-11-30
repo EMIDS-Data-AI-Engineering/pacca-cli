@@ -140,4 +140,26 @@ describe("pacca sync in a bare layout", () => {
       stdout: "",
     });
   });
+
+  it("names a locked worktree whose directory was deleted, which git does not call prunable", () => {
+    const sandbox = makeWorkspaceSandbox();
+    const repos = makeRepos(sandbox);
+    const dir = repos.bare(CORTEX_API, ["dev"]);
+    const worktree = path.join(dir, "dev");
+
+    repos.git(dir, ["worktree", "lock", worktree]);
+    rmSync(worktree, { force: true, recursive: true });
+
+    expect(pacca(["--quiet", "sync", "cortex-api"], { sandbox })).toStrictEqual(
+      {
+        status: 1,
+        stderr: problemText(
+          "PACCA_NO_CHECKOUT",
+          `pacca-cortex-api's worktree for 'dev' at '${worktree}' is registered with git and locked, but its directory is gone`,
+          `mount the drive or network share that holds '${worktree}', or, if it is gone for good, run \`git -C ${dir} worktree unlock ${worktree}\` and \`git -C ${dir} worktree prune\`, ${AGAIN}`
+        ),
+        stdout: "",
+      }
+    );
+  });
 });
