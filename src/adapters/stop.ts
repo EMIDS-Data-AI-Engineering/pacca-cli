@@ -17,7 +17,8 @@ const flush = async (stream: Writer) => {
 /**
  * Carries out the stop that `planStop` decides on each signal and when
  * stdout's reader goes away: it says so, signals the children, waits for
- * them, releases the lock it holds, and exits.
+ * them, releases what it holds, last held first, and exits. Each release must
+ * be synchronous and safe to run twice, since the run may release it as well.
  */
 export const createStopper = ({
   children,
@@ -33,7 +34,13 @@ export const createStopper = ({
   readonly stderr: Writer;
   readonly stdout: Writer;
 }) => {
-  let lock: { readonly release: () => void } | null = null;
+  const held: { readonly release: () => void }[] = [];
+
+  const releaseAll = () => {
+    for (const each of held.toReversed()) {
+      each.release();
+    }
+  };
 
   const windDown = async (
     plan: Extract<StopPlan, { kind: "wind-down" }>,
@@ -51,7 +58,7 @@ export const createStopper = ({
 
     const terminalStatus = await children.idle();
 
-    lock?.release();
+    releaseAll();
     await Promise.allSettled([flush(stdout), flush(stderr)]);
     exit(
       plan.status === "child's"
@@ -61,8 +68,8 @@ export const createStopper = ({
   };
 
   return {
-    hold: (held: { readonly release: () => void }) => {
-      lock = held;
+    hold: (each: { readonly release: () => void }) => {
+      held.push(each);
     },
     stop: (cause: StopCause) => {
       const plan = planStop({
@@ -75,7 +82,7 @@ export const createStopper = ({
         children.send("SIGTERM");
       } else if (plan.kind === "exit-now") {
         children.send("SIGKILL");
-        lock?.release();
+        releaseAll();
         exit(plan.status);
       } else if (plan.kind === "wind-down") {
         void windDown(plan, cause);

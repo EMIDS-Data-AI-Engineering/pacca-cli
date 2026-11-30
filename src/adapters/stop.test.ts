@@ -174,6 +174,51 @@ describe(createStopper, () => {
     });
   });
 
+  it("releases everything it holds, last held first, when it winds down", async () => {
+    const { events, start, started, stopper } = setUp(STOPS);
+
+    stopper.hold({
+      release: () => {
+        events.push("release later");
+      },
+    });
+
+    start();
+    await started();
+    stopper.stop("SIGTERM");
+
+    await waitFor(() => {
+      expect(events).toStrictEqual(["release later", "release", "exit 143"]);
+    });
+  });
+
+  it("releases everything it holds, last held first, when it exits at once", async () => {
+    const { children, events, signals, start, started, stopper } =
+      setUp(WILL_NOT_STOP);
+
+    stopper.hold({
+      release: () => {
+        events.push("release later");
+      },
+    });
+
+    start();
+    await started();
+    stopper.stop("SIGINT");
+
+    await waitFor(() => {
+      expect(signals()).toBe("TERM\n");
+    });
+
+    stopper.stop("SIGINT");
+
+    const atOnce = [...events];
+
+    await children.idle();
+
+    expect(atOnce).toStrictEqual(["release later", "release", "exit 130"]);
+  });
+
   it("lets what it wrote reach stdout and stderr before it exits", async () => {
     const said: string[] = [];
     const heard: string[] = [];
