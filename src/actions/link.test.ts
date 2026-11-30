@@ -71,6 +71,7 @@ const gitOfBareLayoutOnLocal = (repoDir: string, local: string) => {
         tail: [],
       });
     },
+    repeatTail: () => {},
     showTail: () => {},
   };
 

@@ -76,6 +76,8 @@ const runnerOn = (searchPath: string) =>
 
 const AS_STATUS = { variant: "status" } as const;
 
+const lettersOf = (text: string) => text.split("").toSorted().join("");
+
 const GIT_MISSING = [
   { code: "PACCA_TOOL_MISSING", tool: "git", variant: "status" },
 ];
@@ -173,12 +175,15 @@ describe(createRunner, () => {
     const { stdout } = await runner.run("git", [], {
       ...AS_STATUS,
       cwd: root,
-      forward: (text) => {
-        forwarded.push(text);
+      stdout: {
+        kind: "forward",
+        to: (text) => {
+          forwarded.push(text);
 
-        if (text.includes("one\n")) {
-          writeFileSync(seen, "");
-        }
+          if (text.includes("one\n")) {
+            writeFileSync(seen, "");
+          }
+        },
       },
     });
 
@@ -267,6 +272,61 @@ describe(createRunner, () => {
 
     expect({ tail, written }).toStrictEqual({ tail: ["failed"], written: [] });
   });
+
+  it("sends a progress call's stdout to stderr and into the tail, beside its stderr", async () => {
+    const root = makeRoot();
+
+    const { runner, written } = runnerIn(
+      root,
+      "echo resolved; echo warning >&2; printf 'out '; printf 'err ' >&2; echo done; echo late >&2"
+    );
+
+    const { stdout, tail } = await runner.run("git", [], {
+      ...AS_STATUS,
+      cwd: root,
+      stdout: { kind: "progress" },
+    });
+
+    expect({
+      stdout,
+      tail: [...tail].toSorted(),
+      written: lettersOf(written.join("")),
+    }).toStrictEqual({
+      stdout: "",
+      tail: ["err late", "out done", "resolved", "warning"],
+      written: lettersOf("resolved\nwarning\nout err done\nlate\n"),
+    });
+  });
+
+  it("keeps a quiet progress call's stdout off stderr, and still in the tail", async () => {
+    const root = makeRoot();
+
+    const { runner, written } = runnerIn(root, "echo installed; exit 1", {
+      quiet: true,
+    });
+
+    const { tail } = await runner.run("git", [], {
+      ...AS_STATUS,
+      cwd: root,
+      stdout: { kind: "progress" },
+    });
+
+    expect({ tail, written }).toStrictEqual({
+      tail: ["installed"],
+      written: [],
+    });
+  });
+
+  it.each([{ quiet: true }, { quiet: false }])(
+    "repeats a tail under its heading even when quiet is $quiet",
+    ({ quiet }) => {
+      const { runner, written } = runnerIn(makeRoot(), "exit 0", { quiet });
+
+      runner.repeatTail("the end of `npm ci`:", ["first", "last"]);
+
+      expect(written).toStrictEqual(["the end of `npm ci`:\nfirst\nlast\n"]);
+    }
+  );
 
   it("gives the child the program's name as argv[0], as a PATH lookup does", async () => {
     const root = makeRoot();

@@ -71,8 +71,11 @@ export const openStack = async ({
     await runner.run("docker", [...stackArgs, ...args], {
       ...at,
       env,
-      forward,
       ownsTerminal,
+      stdout:
+        forward === undefined
+          ? { kind: "keep" }
+          : { kind: "forward", to: forward },
     });
 
   const diagnosed = async (

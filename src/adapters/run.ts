@@ -57,17 +57,32 @@ export const findOnPath = async (
 
 const keepTail = () => {
   let lines: readonly string[] = [];
-  let partial = "";
+
+  const feed = () => {
+    let partial = "";
+
+    return {
+      add: (chunk: string) => {
+        const parts = `${partial}${chunk}`.split("\n");
+
+        partial = (parts.pop() ?? "").slice(-LONGEST_PARTIAL_LINE);
+        lines = [...lines, ...parts].slice(-TAIL_LINES);
+      },
+      partial: () => partial,
+    };
+  };
+
+  const stdout = feed();
+  const stderr = feed();
 
   return {
-    add: (chunk: string) => {
-      const parts = `${partial}${chunk}`.split("\n");
-
-      partial = (parts.pop() ?? "").slice(-LONGEST_PARTIAL_LINE);
-      lines = [...lines, ...parts].slice(-TAIL_LINES);
-    },
+    stderr: stderr.add,
+    stdout: stdout.add,
     lines: () =>
-      partial === "" ? lines : [...lines, partial].slice(-TAIL_LINES),
+      [
+        ...lines,
+        ...[stdout.partial(), stderr.partial()].filter((rest) => rest !== ""),
+      ].slice(-TAIL_LINES),
   };
 };
 
@@ -150,7 +165,12 @@ export type Children = ReturnType<typeof createChildren>;
 
 export type CallEnv = Env & { readonly PATH?: never };
 
-type Forward = (text: string) => void;
+type StdoutMode =
+  | { readonly kind: "forward"; readonly to: (text: string) => void }
+  | { readonly kind: "keep" }
+  | { readonly kind: "progress" };
+
+const KEEP_STDOUT: StdoutMode = { kind: "keep" };
 
 type StderrMode = "keep" | "stream";
 
@@ -179,14 +199,14 @@ export const createRunner = ({
     {
       cwd,
       extra,
-      forward,
       mode,
+      out,
       ownsTerminal,
     }: {
       readonly cwd: string;
       readonly extra: CallEnv;
-      readonly forward: Forward | undefined;
       readonly mode: StderrMode;
+      readonly out: StdoutMode;
       readonly ownsTerminal: boolean;
     }
   ) => {
@@ -200,23 +220,30 @@ export const createRunner = ({
     const tail = keepTail();
     let stdout = "";
 
-    child.stdout.setEncoding("utf-8");
-    child.stdout.on("data", (chunk: string) => {
-      if (forward === undefined) {
-        stdout += chunk;
-      } else {
-        forward(chunk);
-      }
-    });
-
-    child.stderr.setEncoding("utf-8");
-    child.stderr.on("data", (chunk: string) => {
-      tail.add(chunk);
+    const shown = (keep: (chunk: string) => void) => (chunk: string) => {
+      keep(chunk);
 
       if (!quiet && mode === "stream") {
         stderr.write(chunk);
       }
-    });
+    };
+
+    const onStdout =
+      out.kind === "progress"
+        ? shown(tail.stdout)
+        : (chunk: string) => {
+            if (out.kind === "forward") {
+              out.to(chunk);
+            } else {
+              stdout += chunk;
+            }
+          };
+
+    child.stdout.setEncoding("utf-8");
+    child.stdout.on("data", onStdout);
+
+    child.stderr.setEncoding("utf-8");
+    child.stderr.on("data", shown(tail.stderr));
 
     await children.track(child, ownsTerminal);
 
@@ -288,18 +315,18 @@ export const createRunner = ({
       args: readonly string[],
       {
         cwd,
-        forward,
         variant,
         env: extra = {},
         ownsTerminal = false,
         stderr: mode = "stream",
+        stdout: out = KEEP_STDOUT,
       }: {
         readonly cwd: string;
         readonly variant: Variant;
         readonly env?: CallEnv;
-        readonly forward?: Forward | undefined;
         readonly ownsTerminal?: boolean;
         readonly stderr?: StderrMode;
+        readonly stdout?: StdoutMode;
       }
     ) =>
       await launch(
@@ -309,11 +336,14 @@ export const createRunner = ({
           await start(file, program, args, {
             cwd,
             extra,
-            forward,
             mode,
+            out,
             ownsTerminal,
           })
       ),
+    repeatTail: (heading: string, tail: readonly string[]) => {
+      stderr.write([heading, ...tail].map((line) => `${line}\n`).join(""));
+    },
     showTail: (tail: readonly string[]) => {
       if (quiet) {
         stderr.write(tail.map((line) => `${line}\n`).join(""));
