@@ -216,8 +216,16 @@ describe("preparing a run", () => {
 
   it.each([
     { args: ["status"] },
+    { args: ["ps"] },
+    { args: ["logs", "backend"] },
     { args: ["up"] },
     { args: ["up", "--sync"] },
+    { args: ["sync"] },
+    { args: ["link", "cortex-api", "dev"] },
+    { args: ["install"] },
+    { args: ["install", "--remove"] },
+    { args: ["migrate"] },
+    { args: ["down"] },
     { args: ["compose", "ps"] },
   ])("pacca $args stops on an invalid config", async ({ args }) => {
     await expect(
