@@ -9,20 +9,20 @@ interface Call {
   readonly env: Readonly<Record<string, string>>;
 }
 
-const callOf = (record: string) => {
-  const lines = record.split("\n");
-  const [first = ""] = lines;
+const valuesAfter = (prefix: string, lines: readonly string[]) =>
+  lines.flatMap((line) =>
+    line.startsWith(prefix) ? [line.slice(prefix.length)] : []
+  );
 
+const callOf = (lines: readonly string[]) => {
   const call: Call = {
-    args: lines.flatMap((line) =>
-      line.startsWith("arg ") ? [line.slice("arg ".length)] : []
-    ),
-    cwd: first.slice("call ".length),
+    args: valuesAfter("arg ", lines),
+    cwd: valuesAfter("call ", lines).join(""),
     env: Object.fromEntries(
-      lines.flatMap((line) => {
-        const [name = "", ...value] = line.slice("env ".length).split("=");
+      valuesAfter("env ", lines).map((pair) => {
+        const [name = "", ...value] = pair.split("=");
 
-        return line.startsWith("env ") ? [[name, value.join("=")]] : [];
+        return [name, value.join("=")];
       })
     ),
   };
@@ -32,10 +32,16 @@ const callOf = (record: string) => {
 
 export const dockerCalls = (sandbox: Sandbox) => {
   const log = dockerLog(sandbox);
-  const text = existsSync(log) ? readFileSync(log, "utf-8") : "";
+  const lines = existsSync(log) ? readFileSync(log, "utf-8").split("\n") : [];
+  const records: string[][] = [];
 
-  return text
-    .split("end\n")
-    .filter((record) => record.startsWith("call "))
-    .map((record) => callOf(record));
+  for (const line of lines) {
+    if (line.startsWith("call ")) {
+      records.push([line]);
+    } else if (line !== "end") {
+      records.at(-1)?.push(line);
+    }
+  }
+
+  return records.map((record) => callOf(record));
 };
