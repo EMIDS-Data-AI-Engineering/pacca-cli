@@ -373,6 +373,42 @@ describe("install", () => {
     });
   });
 
+  it("installs into an empty .venv that has no stamp, which holds nothing to keep", () => {
+    const { checkouts, sandbox } = installWorkspace(["pacca-cortex-api"]);
+    const api = checkoutOf(checkouts, "pacca-cortex-api");
+
+    mkdirSync(path.join(api, ".venv"));
+
+    const { status, stdout } = pacca(["install", "cortex-api"], { sandbox });
+
+    expect({
+      status,
+      stamp: stampIn(api, ".venv"),
+      stdout: timeless(stdout),
+    }).toStrictEqual({
+      stamp: COMPLETE,
+      status: 0,
+      stdout: rowsOf([["pacca-cortex-api", PYTHON_INSTALLED]]),
+    });
+  });
+
+  it("empties a stale .venv before it installs again", () => {
+    const { checkouts, sandbox } = installWorkspace(["pacca-cortex-api"]);
+    const api = checkoutOf(checkouts, "pacca-cortex-api");
+
+    pacca(["install", "cortex-api"], { sandbox });
+    writeFileSync(path.join(api, ".venv", "leftover"), "\n");
+    writeFileSync(path.join(api, "requirements.txt"), "fastapi==0.116.0\n");
+
+    const { status } = pacca(["install", "cortex-api"], { sandbox });
+
+    expect({
+      status,
+      leftover: existsSync(path.join(api, ".venv", "leftover")),
+      stamp: stampIn(api, ".venv"),
+    }).toStrictEqual({ leftover: false, stamp: COMPLETE, status: 0 });
+  });
+
   it("refuses an output directory that git does not ignore, and installs nothing", () => {
     const { checkouts, sandbox } = installWorkspace([
       "pacca-cortex-ui",
@@ -464,6 +500,7 @@ describe("install", () => {
 
     pacca(["install", "cortex-api", "synapse-ui"], { env: NODE_22, sandbox });
     mkdirSync(path.join(code, ".venv"));
+    writeFileSync(path.join(code, ".venv", "pyvenv.cfg"), "\n");
 
     const removed = pacca(["install", "--remove", ...repos], { sandbox });
 

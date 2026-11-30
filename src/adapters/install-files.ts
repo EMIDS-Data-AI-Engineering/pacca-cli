@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  opendir,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 import { STAMP, stampText } from "../domain/install.ts";
@@ -35,30 +43,75 @@ const outputOf = (checkout: string, dir: OutputDir) => path.join(checkout, dir);
 const stampOf = (checkout: string, dir: OutputDir) =>
   path.join(outputOf(checkout, dir), STAMP);
 
-/** Whether the output directory is there, and its stamp when it has one. */
-export const readOutput = async (checkout: string, dir: OutputDir) => {
-  if ((await unlessGone(lstat(outputOf(checkout, dir)))) === null) {
-    return { kind: "absent" } satisfies OutputSight;
-  }
+const isEmpty = async (dir: string) => {
+  const opened = await opendir(dir);
 
-  return {
-    kind: "present",
-    stamp: await unlessGone(readFile(stampOf(checkout, dir), "utf-8")),
-  } satisfies OutputSight;
+  try {
+    return (await opened.read()) === null;
+  } finally {
+    await opened.close();
+  }
 };
 
 /**
- * Empties the output directory for an install and stamps it as not complete,
- * so that an install cut short is stale and runs again next time.
+ * What stands where the output directory goes, and its stamp when it has
+ * one. pacca makes only real directories, so a link or a file there is never
+ * pacca's.
+ */
+export const readOutput = async (checkout: string, dir: OutputDir) => {
+  const output = outputOf(checkout, dir);
+  const entry = await unlessGone(lstat(output));
+
+  if (entry === null) {
+    return { kind: "absent" } satisfies OutputSight;
+  }
+
+  if (!entry.isDirectory()) {
+    return { kind: "present", stamp: null } satisfies OutputSight;
+  }
+
+  const stamp = await unlessGone(readFile(stampOf(checkout, dir), "utf-8"));
+
+  if (stamp === null && (await isEmpty(output))) {
+    return { kind: "empty" } satisfies OutputSight;
+  }
+
+  return { stamp, kind: "present" } satisfies OutputSight;
+};
+
+const emptyBesideStamp = async (output: string) => {
+  const names = await readdir(output);
+
+  await Promise.all(
+    names
+      .filter((name) => name !== STAMP)
+      .map(async (name) => {
+        await rm(path.join(output, name), { force: true, recursive: true });
+      })
+  );
+};
+
+/**
+ * Readies the output directory for an install: a real directory that holds
+ * only a stamp that is not complete. The stamp goes in before anything is
+ * removed, so an install stopped at any point leaves an output that is stale
+ * or empty, and installs again next time.
  */
 export const startOutput = async (
   checkout: string,
   dir: OutputDir,
   fingerprint: string
 ) => {
-  await rm(outputOf(checkout, dir), { force: true, recursive: true });
-  await mkdir(outputOf(checkout, dir));
+  const output = outputOf(checkout, dir);
+  const entry = await unlessGone(lstat(output));
+
+  if (entry !== null && !entry.isDirectory()) {
+    await rm(output, { force: true, recursive: true });
+  }
+
+  await mkdir(output, { recursive: true });
   await writeFile(stampOf(checkout, dir), stampText(fingerprint, false));
+  await emptyBesideStamp(output);
 };
 
 /**
@@ -74,6 +127,15 @@ export const finishOutput = async (
   await writeFile(stampOf(checkout, dir), stampText(fingerprint, true));
 };
 
+/**
+ * Removes an output directory pacca made. Its stamp is marked not complete
+ * first and goes last, so a removal stopped part way leaves an output that
+ * installs again, and that `--remove` still knows as pacca's.
+ */
 export const removeOutput = async (checkout: string, dir: OutputDir) => {
-  await rm(outputOf(checkout, dir), { force: true, recursive: true });
+  const output = outputOf(checkout, dir);
+
+  await writeFile(stampOf(checkout, dir), stampText("", false));
+  await emptyBesideStamp(output);
+  await rm(output, { force: true, recursive: true });
 };

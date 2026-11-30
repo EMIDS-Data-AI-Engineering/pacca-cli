@@ -41,6 +41,7 @@ describe(stampText, () => {
 describe(outputStateOf, () => {
   it.each([
     { sight: { kind: "absent" }, state: "absent", what: "no directory" },
+    { sight: { kind: "empty" }, state: "absent", what: "an empty directory" },
     {
       sight: present(null),
       state: "foreign",

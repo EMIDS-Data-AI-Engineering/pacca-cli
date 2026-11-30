@@ -15,9 +15,13 @@ const StampSchema = z.strictObject({
 export const stampText = (fingerprint: string, complete: boolean) =>
   `${JSON.stringify({ complete, fingerprint })}\n`;
 
-/** What stands where a recipe's output directory goes. */
+/**
+ * What stands where a recipe's output directory goes. `empty` is a directory
+ * with no entries, which holds nothing anyone put there.
+ */
 export type OutputSight =
   | { readonly kind: "absent" }
+  | { readonly kind: "empty" }
   | { readonly kind: "present"; readonly stamp: string | null };
 
 export type OutputState = "absent" | "current" | "foreign" | "stale";
@@ -25,10 +29,12 @@ export type OutputState = "absent" | "current" | "foreign" | "stale";
 /**
  * `current` when the stamp is complete and holds the fingerprint, `stale`
  * when it is pacca's stamp but from other inputs, never completed, or no
- * longer readable, and `foreign` when the directory has no stamp.
+ * longer readable, and `foreign` when the directory has no stamp. An empty
+ * directory counts as absent: an install stopped before its stamp went in
+ * leaves one, and there is nothing in it to keep.
  */
 export const outputStateOf = (sight: OutputSight, fingerprint: string) => {
-  if (sight.kind === "absent") {
+  if (sight.kind === "absent" || sight.kind === "empty") {
     return "absent" satisfies OutputState;
   }
 
