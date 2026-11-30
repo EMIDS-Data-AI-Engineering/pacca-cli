@@ -25,33 +25,47 @@ export type Tolerable = Extract<
   "PACCA_INVALID_CONFIG" | "PACCA_INVALID_SETTING"
 >;
 
+export type LockNeed = "by-subcommand" | "none" | "takes";
+
 interface Needs {
+  readonly lock: LockNeed;
   readonly runsDespite: readonly Tolerable[];
   readonly workspace: WorkspaceNeed;
 }
 
-const IN_WORKSPACE: Needs = { runsDespite: [], workspace: "needs" };
+const READS: Needs = { lock: "none", runsDespite: [], workspace: "needs" };
 
-const MAKES_WORKSPACE: Needs = { runsDespite: [], workspace: "may-make" };
+const CHANGES: Needs = { lock: "takes", runsDespite: [], workspace: "needs" };
+
+const CHANGES_OR_MAKES: Needs = {
+  lock: "takes",
+  runsDespite: [],
+  workspace: "may-make",
+};
 
 const ANYWHERE: Needs = {
+  lock: "none",
   runsDespite: ["PACCA_INVALID_CONFIG", "PACCA_INVALID_SETTING"],
   workspace: "none",
 };
 
 export const NEEDS = {
-  compose: IN_WORKSPACE,
+  compose: { ...CHANGES, lock: "by-subcommand" },
   doctor: ANYWHERE,
-  down: IN_WORKSPACE,
-  install: IN_WORKSPACE,
-  link: IN_WORKSPACE,
-  logs: IN_WORKSPACE,
-  migrate: IN_WORKSPACE,
-  ps: IN_WORKSPACE,
-  setup: { runsDespite: ["PACCA_INVALID_CONFIG"], workspace: "needs" },
+  down: CHANGES,
+  install: CHANGES,
+  link: CHANGES,
+  logs: READS,
+  migrate: CHANGES,
+  ps: READS,
+  setup: {
+    lock: "none",
+    runsDespite: ["PACCA_INVALID_CONFIG"],
+    workspace: "needs",
+  },
   "setup --remove": ANYWHERE,
-  status: IN_WORKSPACE,
-  sync: MAKES_WORKSPACE,
-  up: IN_WORKSPACE,
-  "up --sync": MAKES_WORKSPACE,
+  status: READS,
+  sync: CHANGES_OR_MAKES,
+  up: CHANGES,
+  "up --sync": CHANGES_OR_MAKES,
 } as const satisfies Record<Variant, Needs>;

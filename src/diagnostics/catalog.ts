@@ -3,6 +3,7 @@ import type { Diagnostic } from "nostics";
 
 import { choiceOf, listOf, shellCommand } from "../domain/format.ts";
 import type {
+  LockUnusableReason,
   ComposeReason,
   ComposeReasonKind,
   ConfigReason,
@@ -111,6 +112,24 @@ const COMPOSE_FIX = {
 const composeWhy = <Kind extends ComposeReasonKind>(
   reason: ComposeReason<Kind>
 ) => COMPOSE_WHY[reason.kind](reason);
+
+const LOCK_UNUSABLE = {
+  "cannot-make": {
+    fix: () => "fix what the cause below says",
+    why: (lock: string) => `pacca cannot make the workspace lock '${lock}'`,
+  },
+  "not-directory": {
+    fix: (lock: string) => `move '${lock}' aside`,
+    why: (lock: string) =>
+      `'${lock}' is not a directory, so it cannot be the workspace lock`,
+  },
+} as const satisfies Record<
+  LockUnusableReason,
+  {
+    readonly fix: (lock: string) => string;
+    readonly why: (lock: string) => string;
+  }
+>;
 
 type NamedKind = Exclude<ServiceReasonKind, "unknown">;
 
@@ -251,6 +270,30 @@ export const ENTRIES: Entries = {
         ? `${given} names no repository pacca knows`
         : `${given} is not ${EXPECTED[reason.kind]}`;
     },
+  },
+  PACCA_LOCK_HELD: {
+    example: {
+      code: "PACCA_LOCK_HELD",
+      holder: 48_213,
+      lock: "/home/you/pacca/.pacca/lock",
+      variant: "up",
+    },
+    fix: ({ variant }) => `wait for that run to finish, ${again(variant)}`,
+    why: ({ holder, lock }) =>
+      holder === null
+        ? `another pacca run is taking the workspace lock '${lock}'`
+        : `another pacca run, pid ${holder}, holds the workspace lock '${lock}'`,
+  },
+  PACCA_LOCK_UNUSABLE: {
+    example: {
+      code: "PACCA_LOCK_UNUSABLE",
+      lock: "/home/you/pacca/.pacca/lock",
+      reason: "not-directory",
+      variant: "up",
+    },
+    fix: ({ lock, reason, variant }) =>
+      `${LOCK_UNUSABLE[reason].fix(lock)}, ${again(variant)}`,
+    why: ({ lock, reason }) => LOCK_UNUSABLE[reason].why(lock),
   },
   PACCA_NO_WORKSPACE: {
     example: {

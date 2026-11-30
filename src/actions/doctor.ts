@@ -1,11 +1,13 @@
 import { openStack } from "../adapters/compose.ts";
 import { OLDEST_COMPOSE, readDocker } from "../adapters/docker.ts";
+import { readLock } from "../adapters/lock.ts";
 import type { Runner } from "../adapters/run.ts";
 import { readLinks } from "../adapters/workspace.ts";
 import { explain } from "../diagnostics/catalog.ts";
 import type { Tolerable } from "../domain/commands.ts";
 import { listOf } from "../domain/format.ts";
 import { serviceStates } from "../domain/health.ts";
+import { STALE_AFTER_MS } from "../domain/lock.ts";
 import { PaccaError } from "../domain/problems.ts";
 import type { Problem, Problems } from "../domain/problems.ts";
 import type { Check, CheckId, DoctorResult } from "../domain/results.ts";
@@ -47,6 +49,14 @@ const AGAIN = "then run `pacca doctor` again";
 
 const followFix = (check: CheckId) =>
   `follow the '${check}' check's fix, ${AGAIN}`;
+
+const skippedFor = (id: CheckId, by: CheckId) =>
+  ({
+    id,
+    fix: followFix(by),
+    status: "skip",
+    summary: `skipped, because the '${by}' check failed`,
+  }) satisfies Check;
 
 const gitCheck = async (runner: Runner, cwd: string) => {
   const found = await runner.find("git");
@@ -262,12 +272,7 @@ const isNoCheckout = ([first, ...rest]: Problems) =>
 
 const stackCheck = (stack: StackRead) => {
   if (stack.kind === "blocked") {
-    return {
-      fix: followFix(stack.by),
-      id: "stack",
-      status: "skip",
-      summary: `skipped, because the '${stack.by}' check failed`,
-    } satisfies Check;
+    return skippedFor("stack", stack.by);
   }
 
   if (stack.kind === "unreadable") {
@@ -370,8 +375,58 @@ const workspaceCheck = async ({ chosen, cwd }: WorkspaceLookup) => {
   );
 };
 
+const CLEARS_NEXT = "the next pacca run that takes it clears it";
+
+const lockCheck = (
+  workspace: WorkspaceLookup,
+  isAlive: (pid: number) => boolean
+) => {
+  if (workspace.chosen?.state !== "workspace") {
+    return skippedFor("lock", "workspace");
+  }
+
+  const { lock, state } = readLock(workspace.chosen.dir, isAlive);
+  const named = `the workspace lock '${lock}'`;
+
+  if (state.kind === "free") {
+    return ok("lock", `${named} is free`);
+  }
+
+  if (state.kind === "starting") {
+    return ok("lock", `a pacca run is taking ${named}`);
+  }
+
+  if (state.kind === "held") {
+    return ok("lock", `pid ${state.pid}, which is running, holds ${named}`);
+  }
+
+  if (state.kind === "dead") {
+    return ok(
+      "lock",
+      `${named} was left by pid ${state.pid}, which is no longer running, and ${CLEARS_NEXT}`
+    );
+  }
+
+  if (state.kind === "abandoned") {
+    return ok(
+      "lock",
+      `${named} has no pid and is more than ${STALE_AFTER_MS / 1000} seconds old, and ${CLEARS_NEXT}`
+    );
+  }
+
+  const { fix, why } = explain({
+    lock,
+    code: "PACCA_LOCK_UNUSABLE",
+    reason: state.kind,
+    variant: "doctor",
+  });
+
+  return notOk("lock", "fail", why, fix);
+};
+
 interface DoctorInput {
   readonly config: { readonly exists: boolean; readonly file: string };
+  readonly isAlive: (pid: number) => boolean;
   readonly runner: Runner;
   readonly settings: { readonly composeProject: string };
   readonly tolerated: readonly Problem<Tolerable>[];
@@ -380,6 +435,7 @@ interface DoctorInput {
 
 export const doctor = async ({
   config,
+  isAlive,
   runner,
   settings,
   tolerated,
@@ -407,6 +463,7 @@ export const doctor = async ({
     settingsCheck(tolerated, config.exists),
     configCheck(config),
     await workspaceCheck(workspace),
+    lockCheck(workspace, isAlive),
     stackCheck(stack),
   ];
 

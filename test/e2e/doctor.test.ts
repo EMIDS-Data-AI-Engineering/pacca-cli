@@ -16,6 +16,7 @@ import {
   writeConfig,
 } from "../support/helpers.ts";
 import type { Env, Sandbox } from "../support/helpers.ts";
+import { deadPid, lockOf, plantLock } from "../support/lock.ts";
 import { REPO_NAMES } from "../support/repos.ts";
 import { composeFileOf, makeStack, startStack } from "../support/stack.ts";
 
@@ -26,6 +27,7 @@ const ORDER = [
   "settings",
   "config",
   "workspace",
+  "lock",
   "stack",
 ] as const;
 
@@ -85,6 +87,11 @@ const healthy = (sandbox: Sandbox, bin: string) =>
       `docker at ${at(bin, "docker")}, server 29.9.3, compose plugin 5.7.1`
     ),
     git: check("git", "ok", `git ${GIT_VERSION}, at ${at(bin, "git")}`),
+    lock: check(
+      "lock",
+      "ok",
+      `the workspace lock '${lockOf(sandbox)}' is free`
+    ),
     "session-key-tools": check(
       "session-key-tools",
       "ok",
@@ -160,13 +167,25 @@ const doctorFailed = (checks: string) =>
 const NO_WORKSPACE_FIX =
   "name a workspace with -C <dir>, or run `pacca setup` inside one to save it";
 
-const blockedBy = (by: Id) =>
+const skippedBy = (id: Id, by: Id) =>
   check(
-    "stack",
+    id,
     "skip",
     `skipped, because the '${by}' check failed`,
     `follow the '${by}' check's fix, ${AGAIN}`
   );
+
+const blockedBy = (by: Id) => skippedBy("stack", by);
+
+const namedLock = (sandbox: Sandbox) =>
+  `the workspace lock '${lockOf(sandbox)}'`;
+
+const CLEARS_NEXT = "the next pacca run that takes it clears it";
+
+const NO_WORKSPACE_SKIPS = [
+  skippedBy("lock", "workspace"),
+  blockedBy("workspace"),
+] as const;
 
 const NO_PLANE_CHECKOUT = check(
   "stack",
@@ -322,7 +341,7 @@ describe("pacca doctor", () => {
           `no workspace at or above '${sandbox.cwd}', and none was given or saved`,
           NO_WORKSPACE_FIX
         ),
-        blockedBy("workspace")
+        ...NO_WORKSPACE_SKIPS
       ),
     });
   });
@@ -404,7 +423,7 @@ describe("pacca doctor", () => {
               `no workspace at or above '${sandbox.cwd}', and none was given or saved`,
               NO_WORKSPACE_FIX
             ),
-            blockedBy("workspace")
+            ...NO_WORKSPACE_SKIPS
           ),
         },
       },
@@ -863,6 +882,92 @@ describe("pacca doctor", () => {
         )
       )
     );
+  });
+
+  it.each([
+    {
+      name: "a running pid holds it",
+      pid: () => process.pid,
+      summary: (named: string, pid: number) =>
+        `pid ${pid}, which is running, holds ${named}`,
+    },
+    {
+      name: "a pid that is no longer running left it",
+      pid: deadPid,
+      summary: (named: string, pid: number) =>
+        `${named} was left by pid ${pid}, which is no longer running, and ${CLEARS_NEXT}`,
+    },
+  ])("reports the lock ok when $name, and exits 0", ({ pid, summary }) => {
+    const sandbox = makeStack();
+    const holder = pid();
+
+    plantLock(sandbox, `${holder}\n`);
+
+    const { bin, run } = doctorIn(sandbox);
+
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: report(
+        sandbox,
+        bin,
+        check("lock", "ok", summary(namedLock(sandbox), holder))
+      ),
+    });
+  });
+
+  it.each([
+    {
+      ageMs: 0,
+      name: "a run has made it and not yet written its pid",
+      summary: (named: string) => `a pacca run is taking ${named}`,
+    },
+    {
+      ageMs: 60_000,
+      name: "it has no pid and is a minute old",
+      summary: (named: string) =>
+        `${named} has no pid and is more than 10 seconds old, and ${CLEARS_NEXT}`,
+    },
+  ])("reports the lock ok when $name, and exits 0", ({ ageMs, summary }) => {
+    const sandbox = makeStack();
+
+    plantLock(sandbox, null, { ageMs });
+
+    const { bin, run } = doctorIn(sandbox);
+
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: report(
+        sandbox,
+        bin,
+        check("lock", "ok", summary(namedLock(sandbox)))
+      ),
+    });
+  });
+
+  it("fails the lock check when a file is where the lock goes, still checks the stack, and exits 1", () => {
+    const sandbox = makeStack();
+    const lock = lockOf(sandbox);
+
+    writeFileSync(lock, "");
+
+    const { bin, run } = doctorIn(sandbox);
+
+    expect(run).toStrictEqual({
+      status: 1,
+      stderr: doctorFailed("check 'lock'"),
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "lock",
+          "fail",
+          `'${lock}' is not a directory, so it cannot be the workspace lock`,
+          `move '${lock}' aside, ${AGAIN}`
+        )
+      ),
+    });
   });
 
   it("takes -C, then PACCA_WORKSPACE, then the enclosing workspace, then the saved one", () => {

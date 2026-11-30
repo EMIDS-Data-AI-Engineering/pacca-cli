@@ -5,6 +5,8 @@ import type { CheckId } from "./results.ts";
 import type { Tool } from "./tools.ts";
 import type { WorkspaceChoice } from "./workspace.ts";
 
+export type LockUnusableReason = "cannot-make" | "not-directory";
+
 export type SettingReason =
   | { readonly kind: "branch" }
   | { readonly kind: "compose-project" }
@@ -105,6 +107,16 @@ export interface ProblemFields {
     readonly reason: SettingReason;
     readonly value: string;
   };
+  readonly PACCA_LOCK_HELD: {
+    readonly holder: number | null;
+    readonly lock: string;
+    readonly variant: Variant;
+  };
+  readonly PACCA_LOCK_UNUSABLE: {
+    readonly lock: string;
+    readonly reason: LockUnusableReason;
+    readonly variant: Variant;
+  };
   readonly PACCA_NO_WORKSPACE: {
     readonly chosen: WorkspaceChoice | null;
     readonly cwd: string;
@@ -151,6 +163,8 @@ export const EXIT_STATUS_BY_CODE = {
   PACCA_GIT_FAILED: 1,
   PACCA_INVALID_CONFIG: 2,
   PACCA_INVALID_SETTING: 2,
+  PACCA_LOCK_HELD: 75,
+  PACCA_LOCK_UNUSABLE: 1,
   PACCA_NO_WORKSPACE: 2,
   PACCA_TOOL_MISSING: 1,
   PACCA_UNEXPECTED: 1,

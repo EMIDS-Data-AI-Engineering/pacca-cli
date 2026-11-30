@@ -6,6 +6,7 @@ import { readLogs, showLogs } from "../actions/logs.ts";
 import { ps } from "../actions/ps.ts";
 import { status } from "../actions/status.ts";
 import type { Host } from "../adapters/host.ts";
+import { aliveBy, takeLock } from "../adapters/lock.ts";
 import { watchPipes } from "../adapters/output.ts";
 import { createRunner } from "../adapters/run.ts";
 import type { Runner } from "../adapters/run.ts";
@@ -20,6 +21,8 @@ import { renderDoctor } from "../domain/doctor-view.ts";
 import { failed, renderEnvelope, succeeded } from "../domain/envelope.ts";
 import type { Json } from "../domain/envelope.ts";
 import { EXIT_STATUS_BY_STOP } from "../domain/exit.ts";
+import { noteLine } from "../domain/lines.ts";
+import { clearedText } from "../domain/lock.ts";
 import { exitStatusOf, PaccaError } from "../domain/problems.ts";
 import type { Problem, Problems } from "../domain/problems.ts";
 import { renderPs } from "../domain/ps-view.ts";
@@ -28,7 +31,7 @@ import { readSettings } from "../domain/settings.ts";
 import type { Env, SavedSettings } from "../domain/settings.ts";
 import { renderStatus, renderStatusRows } from "../domain/status-view.ts";
 import type { Styles } from "../domain/styles.ts";
-import { workspaceProblems } from "../domain/workspace.ts";
+import { workspaceDir, workspaceProblems } from "../domain/workspace.ts";
 import type { WorkspaceLookup } from "../domain/workspace.ts";
 import {
   addCommands,
@@ -141,6 +144,7 @@ type Finish = <Result extends Json>(
 
 type Context = ReturnType<typeof prepare> & {
   readonly config: Awaited<ReturnType<typeof readConfig>>;
+  readonly isAlive: (pid: number) => boolean;
   readonly json: boolean;
   readonly runner: Runner;
   readonly toStdout: (text: string) => void;
@@ -204,7 +208,7 @@ const dispatch = async <Name extends CommandName>(
 
 const execute =
   (
-    host: Pick<Host, "cwd" | "env" | "stderr">,
+    host: Pick<Host, "cwd" | "env" | "kill" | "pid" | "stderr">,
     {
       finish,
       toStdout,
@@ -228,17 +232,54 @@ const execute =
       stderr: host.stderr,
     });
 
-    await dispatch(
-      invocation,
-      { ...prepared, config, runner, toStdout, json: invocation.globals.json },
-      finish
-    );
+    const isAlive = aliveBy(host.kill);
+
+    const lock =
+      NEEDS[invocation.variant].lock === "takes" &&
+      prepared.workspace.chosen?.state === "workspace"
+        ? takeLock({
+            isAlive,
+            pid: host.pid,
+            variant: invocation.variant,
+            workspace: workspaceDir(prepared.workspace),
+          })
+        : null;
+
+    if (lock !== null && lock.cleared !== null && !invocation.globals.quiet) {
+      host.stderr.write(
+        noteLine(clearedText(lock.cleared), streamStyles(host.env, host.stderr))
+      );
+    }
+
+    try {
+      await dispatch(
+        invocation,
+        {
+          ...prepared,
+          config,
+          isAlive,
+          runner,
+          toStdout,
+          json: invocation.globals.json,
+        },
+        finish
+      );
+    } finally {
+      lock?.release();
+    }
   };
 
 export const runCli = async (
   host: Pick<
     Host,
-    "args" | "cwd" | "env" | "setExitStatus" | "stderr" | "stdout"
+    | "args"
+    | "cwd"
+    | "env"
+    | "kill"
+    | "pid"
+    | "setExitStatus"
+    | "stderr"
+    | "stdout"
   >,
   docsFile: URL
 ) => {

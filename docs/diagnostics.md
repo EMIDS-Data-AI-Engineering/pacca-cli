@@ -88,6 +88,30 @@ Example:
 ╰▶ fix: set PACCA_JOBS to a whole number from 1 to 32, or unset it
 ```
 
+## PACCA_LOCK_HELD
+
+- Why: another pacca run, pid 48213, holds the workspace lock '/home/you/pacca/.pacca/lock'
+- Fix: wait for that run to finish, then run `pacca up` again
+
+Example:
+
+```text
+[PACCA_LOCK_HELD] another pacca run, pid 48213, holds the workspace lock '/home/you/pacca/.pacca/lock'
+╰▶ fix: wait for that run to finish, then run `pacca up` again
+```
+
+## PACCA_LOCK_UNUSABLE
+
+- Why: '/home/you/pacca/.pacca/lock' is not a directory, so it cannot be the workspace lock
+- Fix: move '/home/you/pacca/.pacca/lock' aside, then run `pacca up` again
+
+Example:
+
+```text
+[PACCA_LOCK_UNUSABLE] '/home/you/pacca/.pacca/lock' is not a directory, so it cannot be the workspace lock
+╰▶ fix: move '/home/you/pacca/.pacca/lock' aside, then run `pacca up` again
+```
+
 ## PACCA_NO_WORKSPACE
 
 - Why: '/home/you/pacca', from -C, is not a workspace: a workspace holds .pacca/checkouts/ or a clone of a repository in the table
