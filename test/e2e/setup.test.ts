@@ -112,7 +112,9 @@ describe("pacca setup", () => {
 
     const summaries = Object.fromEntries(
       Checks.parse(JSON.parse(launched.stdout))
-        .result.checks.filter(({ id }) => id === "workspace")
+        .result.checks.filter(({ id }) =>
+          ["launcher", "workspace"].includes(id)
+        )
         .map(({ id, summary }) => [id, summary])
     );
 
@@ -130,6 +132,7 @@ describe("pacca setup", () => {
         stdout: `Saved the workspace ${sandbox.cwd}.\nThe launcher ${launcherOf(sandbox)} runs pacca from any directory once its directory is on PATH.\n`,
       },
       summaries: {
+        launcher: `the launcher '${launcherOf(sandbox)}' runs this pacca with node ${process.version} at '${path.join(path.dirname(process.execPath), "node")}', and '${binOf(sandbox)}' is on PATH`,
         workspace: `'${sandbox.cwd}', from the saved config, is a workspace, but no repository has a checkout, so it was never synced`,
       },
     });

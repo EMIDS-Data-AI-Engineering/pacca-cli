@@ -10,7 +10,7 @@ import {
   startOutput,
 } from "../adapters/install-files.ts";
 import { readLink } from "../adapters/links.ts";
-import { readNodeMajor } from "../adapters/node.ts";
+import { readNodeVersion } from "../adapters/node.ts";
 import type { Runner } from "../adapters/run.ts";
 import { endingOf, listOf, plural, shellCommand } from "../domain/format.ts";
 import {
@@ -285,7 +285,7 @@ const noteNodeMajors = async (
     return;
   }
 
-  const { major: host } = await readNodeMajor(runner, {
+  const { major: host } = await readNodeVersion(runner, {
     cwd,
     variant: INSTALL,
   });

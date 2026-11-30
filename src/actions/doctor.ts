@@ -2,14 +2,16 @@ import { openStack } from "../adapters/compose.ts";
 import { OLDEST_COMPOSE, readDocker } from "../adapters/docker.ts";
 import { readGitVersion } from "../adapters/git.ts";
 import { readCheckoutTexts } from "../adapters/install-files.ts";
+import { launcherPlace, readLauncher } from "../adapters/launcher.ts";
 import { readLinks } from "../adapters/links.ts";
 import { readLock } from "../adapters/lock.ts";
-import { readNodeMajor } from "../adapters/node.ts";
+import { readNodeVersion } from "../adapters/node.ts";
 import type { Runner } from "../adapters/run.ts";
 import { explain } from "../diagnostics/catalog.ts";
 import type { Tolerable } from "../domain/commands.ts";
-import { listOf } from "../domain/format.ts";
+import { listOf, shellCommand } from "../domain/format.ts";
 import { serviceStates } from "../domain/health.ts";
+import { INSTALL_NODE, NEEDS_NODE, OLDEST_NODE } from "../domain/launcher.ts";
 import { STALE_AFTER_MS } from "../domain/lock.ts";
 import { PaccaError } from "../domain/problems.ts";
 import type { Problem, Problems } from "../domain/problems.ts";
@@ -19,6 +21,7 @@ import type { RepoName } from "../domain/repos.ts";
 import type { Check, CheckId, DoctorResult } from "../domain/results.ts";
 import { sessionKeyNeed } from "../domain/session-key.ts";
 import { LOCAL_READS } from "../domain/settings.ts";
+import type { Env } from "../domain/settings.ts";
 import { verdictOf } from "../domain/stack-up.ts";
 import { DAEMON_DOWN, START_DAEMON, TOOLS } from "../domain/tools.ts";
 import type { Program } from "../domain/tools.ts";
@@ -457,6 +460,125 @@ const configCheck = ({ exists, file }: DoctorInput["config"]) =>
       : `the config file '${file}' does not exist, so nothing is saved`
   );
 
+interface Fault {
+  readonly fix: string;
+  readonly status: "fail" | "warn";
+  readonly why: string;
+}
+
+const nodeRead = ({
+  found,
+  major,
+  version,
+}: Awaited<ReturnType<typeof readNodeVersion>>) => {
+  if (found === null) {
+    return {
+      fault: {
+        fix: INSTALL_NODE,
+        status: "fail",
+        why: explain({
+          code: "PACCA_NODE_UNUSABLE",
+          reason: { kind: "missing" },
+        }).why,
+      } satisfies Fault,
+    };
+  }
+
+  if (major === null || version === null) {
+    return {
+      fault: {
+        fix: INSTALL_NODE,
+        status: "fail",
+        why: `'${found}' is on PATH, but \`node --version\` printed no version`,
+      } satisfies Fault,
+    };
+  }
+
+  return major < OLDEST_NODE
+    ? {
+        fault: {
+          fix: INSTALL_NODE,
+          status: "fail",
+          why: `the node on PATH, '${found}', is version '${version}', and ${NEEDS_NODE}`,
+        } satisfies Fault,
+      }
+    : { fault: null, text: `node ${version} at '${found}'` };
+};
+
+const launcherCheck = async ({
+  entry,
+  env,
+  node,
+}: {
+  readonly entry: string;
+  readonly env: Env;
+  readonly node: Awaited<ReturnType<typeof readNodeVersion>>;
+}) => {
+  const id = "launcher";
+  const place = launcherPlace(env);
+  const found = await readLauncher(place.file);
+  const setupHere = `\`${shellCommand(["node", entry, "setup"])}\``;
+
+  if (found.kind === "absent") {
+    return ok(
+      id,
+      `there is no launcher '${place.file}'; \`pacca setup\` writes it`
+    );
+  }
+
+  if (found.kind === "foreign") {
+    return notOk(
+      id,
+      "warn",
+      `'${place.file}' is not a launcher \`pacca setup\` made, so \`pacca\` runs something else`,
+      `move '${place.file}' aside and run ${setupHere}, ${AGAIN}`
+    );
+  }
+
+  const read = nodeRead(node);
+
+  const faults = [
+    ...(read.fault === null ? [] : [read.fault]),
+    ...(found.entry === entry
+      ? []
+      : [
+          {
+            fix: `run ${setupHere} to point it at this pacca`,
+            status: "warn",
+            why:
+              found.entry === null
+                ? "pacca cannot read which entry file it runs"
+                : `it runs '${found.entry}', not this pacca's '${entry}'`,
+          } satisfies Fault,
+        ]),
+    ...(place.onPath
+      ? []
+      : [
+          {
+            fix: `add '${place.dir}' to PATH`,
+            status: "warn",
+            why: `'${place.dir}' is not on PATH`,
+          } satisfies Fault,
+        ]),
+  ];
+
+  const named = `the launcher '${place.file}'`;
+
+  if (read.fault === null && faults.length === 0) {
+    return ok(
+      id,
+      `${named} runs this pacca with ${read.text}, and '${place.dir}' is on PATH`
+    );
+  }
+
+  return notOk(
+    id,
+    faults.some(({ status }) => status === "fail") ? "fail" : "warn",
+    `${named} is pacca's, but ${faults.map(({ why }) => why).join("; ")}`,
+    `${faults.map(({ fix }) => fix).join("; ")}, ${AGAIN}`
+  );
+};
+
 const withoutCheckout = (found: string, repos: readonly string[]) =>
   repos.length === 1
     ? `${found}, but ${listOf(repos)} has no checkout`
@@ -554,6 +676,8 @@ const lockCheck = (
 
 interface DoctorInput {
   readonly config: { readonly exists: boolean; readonly file: string };
+  readonly entry: string;
+  readonly env: Env;
   readonly isAlive: (pid: number) => boolean;
   readonly runner: Runner;
   readonly settings: { readonly composeProject: string };
@@ -563,6 +687,8 @@ interface DoctorInput {
 
 export const doctor = async ({
   config,
+  entry,
+  env,
   isAlive,
   runner,
   settings,
@@ -583,7 +709,7 @@ export const doctor = async ({
       ? await readNeeds(workspace.chosen.dir)
       : null;
 
-  const node = await readNodeMajor(runner, {
+  const node = await readNodeVersion(runner, {
     cwd: workspace.cwd,
     variant: "doctor",
   });
@@ -597,6 +723,7 @@ export const doctor = async ({
     installToolsCheck(installTools, checkouts, node.major),
     settingsCheck(tolerated, config.exists),
     configCheck(config),
+    await launcherCheck({ entry, env, node }),
     await workspaceCheck(workspace),
     lockCheck(workspace, isAlive),
     stackCheck(stack),

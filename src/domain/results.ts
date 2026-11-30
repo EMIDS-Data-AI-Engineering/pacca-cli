@@ -11,6 +11,7 @@ export type CheckId =
   | "docker"
   | "git"
   | "install-tools"
+  | "launcher"
   | "lock"
   | "session-key-tools"
   | "settings"

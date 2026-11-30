@@ -1,4 +1,10 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -7,6 +13,7 @@ import { dockerCalls } from "../support/calls.ts";
 import {
   binWith,
   GIT_VERSION,
+  MAIN,
   makeCheckouts,
   makeSandbox,
   makeWorkspaceSandbox,
@@ -27,6 +34,7 @@ const ORDER = [
   "install-tools",
   "settings",
   "config",
+  "launcher",
   "workspace",
   "lock",
   "stack",
@@ -63,6 +71,9 @@ const text = (lines: readonly string[]) => [...lines, ""].join("\n");
 
 const at = (bin: string, name: string) => `'${path.join(bin, name)}'`;
 
+const launcherOf = ({ home }: Sandbox) =>
+  path.join(home, ".local", "bin", "pacca");
+
 const configMissing = ({ configFile }: Sandbox) =>
   `the config file '${configFile}' does not exist, so nothing is saved`;
 
@@ -88,6 +99,11 @@ const healthy = (sandbox: Sandbox, bin: string) =>
       `docker at ${at(bin, "docker")}, server 29.9.3, compose plugin 5.7.1`
     ),
     git: check("git", "ok", `git ${GIT_VERSION}, at ${at(bin, "git")}`),
+    launcher: check(
+      "launcher",
+      "ok",
+      `there is no launcher '${launcherOf(sandbox)}'; \`pacca setup\` writes it`
+    ),
     "install-tools": check(
       "install-tools",
       "ok",
@@ -1131,5 +1147,138 @@ describe("pacca doctor", () => {
       neverSynced(enclosing(sandbox)),
       neverSynced(`'${named.saved}', from the saved config,`),
     ]);
+  });
+});
+
+const ENTRY = realpathSync(MAIN);
+
+const binOf = (sandbox: Sandbox) => path.dirname(launcherOf(sandbox));
+
+const savedConfig = (sandbox: Sandbox) =>
+  check("config", "ok", `the config file is '${sandbox.configFile}'`);
+
+const savedSettings = check(
+  "settings",
+  "ok",
+  "every variable and the saved config are valid"
+);
+
+const setUp = () => {
+  const sandbox = makeStack();
+
+  expect(pacca(["--quiet", "setup"], { sandbox }).status).toBe(0);
+
+  return sandbox;
+};
+
+const withLauncher = (sandbox: Sandbox, bin: string, launcher: Check) =>
+  report(sandbox, bin, savedConfig(sandbox), savedSettings, launcher);
+
+describe("the launcher check", () => {
+  it("fails when pacca's launcher is in place and the node on PATH reports version 22", () => {
+    const sandbox = setUp();
+
+    const { bin, run } = doctorIn(sandbox, {
+      env: { PACCA_TEST_NODE_VERSION: "v22.12.0" },
+    });
+
+    expect(run).toStrictEqual({
+      status: 1,
+      stderr: doctorFailed("check 'launcher'"),
+      stdout: withLauncher(
+        sandbox,
+        bin,
+        check(
+          "launcher",
+          "fail",
+          `the launcher '${launcherOf(sandbox)}' is pacca's, but the node on PATH, ${at(bin, "node")}, is version 'v22.12.0', and pacca needs Node 26 or later; '${binOf(sandbox)}' is not on PATH`,
+          `install Node 26 or later (https://nodejs.org/en/download) and put it first on PATH; add '${binOf(sandbox)}' to PATH, ${AGAIN}`
+        )
+      ),
+    });
+  });
+
+  it("passes when pacca's launcher runs this pacca with Node 26 and its directory is on PATH", () => {
+    const sandbox = setUp();
+    const bin = toolsBin(sandbox);
+
+    const run = pacca(["doctor"], {
+      sandbox,
+      env: { PATH: [bin, binOf(sandbox)].join(path.delimiter) },
+    });
+
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: withLauncher(
+        sandbox,
+        bin,
+        check(
+          "launcher",
+          "ok",
+          `the launcher '${launcherOf(sandbox)}' runs this pacca with node v26.13.1 at ${at(bin, "node")}, and '${binOf(sandbox)}' is on PATH`
+        )
+      ),
+    });
+  });
+
+  it("warns when pacca's launcher runs another pacca", () => {
+    const sandbox = setUp();
+    const launcher = launcherOf(sandbox);
+    const other = "/elsewhere/cli-next/src/main.ts";
+
+    writeFileSync(
+      launcher,
+      readFileSync(launcher, "utf-8").replace(`'${ENTRY}'`, `'${other}'`)
+    );
+
+    const bin = toolsBin(sandbox);
+
+    const run = pacca(["doctor"], {
+      sandbox,
+      env: { PATH: [bin, binOf(sandbox)].join(path.delimiter) },
+    });
+
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: withLauncher(
+        sandbox,
+        bin,
+        check(
+          "launcher",
+          "warn",
+          `the launcher '${launcher}' is pacca's, but it runs '${other}', not this pacca's '${ENTRY}'`,
+          `run \`node ${ENTRY} setup\` to point it at this pacca, ${AGAIN}`
+        )
+      ),
+    });
+  });
+
+  it("warns when someone else's file is in the launcher's place, whatever node is on PATH", () => {
+    const sandbox = makeStack();
+    const launcher = launcherOf(sandbox);
+
+    mkdirSync(binOf(sandbox), { recursive: true });
+    writeFileSync(launcher, "#!/bin/sh\necho mine\n");
+
+    const { bin, run } = doctorIn(sandbox, {
+      env: { PACCA_TEST_NODE_VERSION: "v22.12.0" },
+    });
+
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "launcher",
+          "warn",
+          `'${launcher}' is not a launcher \`pacca setup\` made, so \`pacca\` runs something else`,
+          `move '${launcher}' aside and run \`node ${ENTRY} setup\`, ${AGAIN}`
+        )
+      ),
+    });
   });
 });
