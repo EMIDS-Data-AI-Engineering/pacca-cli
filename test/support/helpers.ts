@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   mkdirSync,
@@ -12,7 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { inject, onTestFinished } from "vite-plus/test";
+import { expect, inject, onTestFinished } from "vite-plus/test";
 
 import { TEST_ORG } from "../fixture/build.ts";
 import { FIXTURE_BIN, REAL_GIT } from "./programs.ts";
@@ -25,6 +26,8 @@ export const MAIN = fileURLToPath(
 const DOCS = new URL("../../docs/diagnostics.md", import.meta.url).href;
 
 export const GIT_VERSION = "2.50.1";
+
+export const SECRET = "hunter2";
 
 export const problemText = (code: string, why: string, fix: string) =>
   [
@@ -112,6 +115,12 @@ export interface Run {
   readonly sandbox?: Sandbox;
 }
 
+export const dockerLog = ({ root }: Sandbox) => path.join(root, "docker.log");
+
+const keptSecret = (stdout: string, stderr: string) => {
+  expect(`${stdout}${stderr}`).not.toContain(SECRET);
+};
+
 export const processOptions = ({
   cwd,
   env = {},
@@ -127,6 +136,8 @@ export const processOptions = ({
       GIT_CONFIG_VALUE_0: "https://github.com/",
       HOME: sandbox.home,
       PACCA_GITHUB_ORG: TEST_ORG,
+      PACCA_TEST_DOCKER_LOG: dockerLog(sandbox),
+      PACCA_TEST_DOCKER_STATE: path.join(sandbox.root, "docker"),
       PACCA_TEST_GIT_VERSION: GIT_VERSION,
       PACCA_TEST_REAL_GIT: REAL_GIT,
       PATH: [FIXTURE_BIN, process.env.PATH ?? ""].join(path.delimiter),
@@ -143,5 +154,36 @@ export const pacca = (args: readonly string[], run: Run = {}) => {
     { ...processOptions(run), encoding: "utf-8" }
   );
 
+  keptSecret(stdout, stderr);
+
   return { status, stderr, stdout };
+};
+
+const textOf = (stream: NodeJS.ReadableStream) => {
+  const chunks: string[] = [];
+
+  stream.setEncoding("utf-8");
+  stream.on("data", (chunk: string) => {
+    chunks.push(chunk);
+  });
+
+  return () => chunks.join("");
+};
+
+export const paccaInBackground = async (
+  args: readonly string[],
+  run: Run = {}
+) => {
+  const child = spawn(process.execPath, [MAIN, ...args], {
+    ...processOptions(run),
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  const stdout = textOf(child.stdout);
+  const stderr = textOf(child.stderr);
+
+  await once(child, "close");
+  keptSecret(stdout(), stderr());
+
+  return { status: child.exitCode, stderr: stderr(), stdout: stdout() };
 };

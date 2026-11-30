@@ -52,3 +52,91 @@ describe("PACCA_GIT_FAILED", () => {
     }
   );
 });
+
+describe("PACCA_COMPOSE_UNREADABLE", () => {
+  const file = "/w/pacca-control-plane/dev/docker-compose.yml";
+
+  it.each([
+    {
+      fix: "run `pacca sync pacca-control-plane`, then run `pacca ps` again",
+      reason: { kind: "no-checkout" },
+      why: "pacca-control-plane has no checkout, so there is no compose file to read",
+    },
+    {
+      fix: "link pacca-control-plane to a branch whose checkout has docker-compose.yml with `pacca link pacca-control-plane <branch>`, then run `pacca ps` again",
+      reason: { file, kind: "missing" },
+      why: `pacca-control-plane's checkout has no compose file '${file}'`,
+    },
+    {
+      fix: "fix the compose file as compose's message above says, then run `pacca ps` again",
+      reason: { file, exit: null, kind: "refused", signal: "SIGTERM" },
+      why: `compose cannot read '${file}': \`docker compose config\` was stopped by SIGTERM`,
+    },
+    {
+      fix: "check that `docker compose version` reports version 2 or later, then run `pacca ps` again",
+      reason: { file, kind: "not-json" },
+      why: `\`docker compose config --format json\` printed something other than JSON for '${file}'`,
+    },
+    {
+      fix: "report it as a bug in pacca, with what `docker compose version` prints",
+      reason: { file, kind: "bad-shape", path: "services.mail.ports.0" },
+      why: `the compose config of '${file}' has 'services.mail.ports.0' in a form pacca does not read`,
+    },
+    {
+      fix: "report it as a bug in pacca, with what `docker compose version` prints",
+      reason: { file, kind: "bad-shape", path: "" },
+      why: `the compose config of '${file}' is not in the form pacca reads`,
+    },
+  ] as const)(
+    "says why and what to do for $reason.kind",
+    ({ fix, reason, why }) => {
+      const diagnostic = toDiagnostic(catalog, {
+        reason,
+        code: "PACCA_COMPOSE_UNREADABLE",
+        variant: "ps",
+      });
+
+      expect({ fix: diagnostic.fix, why: diagnostic.message }).toStrictEqual({
+        fix,
+        why,
+      });
+    }
+  );
+});
+
+describe("PACCA_TOOL_MISSING", () => {
+  it.each([
+    {
+      fix: "install git, then run `pacca status` again",
+      tool: "git",
+      variant: "status",
+      why: "git is not on PATH, and `pacca status` needs it",
+    },
+    {
+      fix: "install Docker Desktop or Docker Engine, then run `pacca ps` again",
+      tool: "docker",
+      variant: "ps",
+      why: "docker is not on PATH, and `pacca ps` needs it",
+    },
+    {
+      fix: "install the Docker Compose plugin, then run `pacca logs` again",
+      tool: "docker compose",
+      variant: "logs",
+      why: "docker has no compose plugin of version 2 or later, and `pacca logs` needs it",
+    },
+  ] as const)(
+    "names what to install for $tool",
+    ({ fix, tool, variant, why }) => {
+      const diagnostic = toDiagnostic(catalog, {
+        tool,
+        variant,
+        code: "PACCA_TOOL_MISSING",
+      });
+
+      expect({ fix: diagnostic.fix, why: diagnostic.message }).toStrictEqual({
+        fix,
+        why,
+      });
+    }
+  );
+});

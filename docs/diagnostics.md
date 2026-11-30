@@ -4,6 +4,42 @@
 
 Each section is one code that pacca prints when a run ends with an error. pacca links each error to its section.
 
+## PACCA_COMPOSE_FAILED
+
+- Why: `docker compose ps --all --format json` exited with status 1: no such service: backend
+- Fix: fix what compose reports above, then run `pacca ps` again
+
+Example:
+
+```text
+[PACCA_COMPOSE_FAILED] `docker compose ps --all --format json` exited with status 1: no such service: backend
+╰▶ fix: fix what compose reports above, then run `pacca ps` again
+```
+
+## PACCA_COMPOSE_UNREADABLE
+
+- Why: compose cannot read '/home/you/pacca/pacca-control-plane/dev/docker-compose.yml': `docker compose config` exited with status 1
+- Fix: fix the compose file as compose's message above says, then run `pacca ps` again
+
+Example:
+
+```text
+[PACCA_COMPOSE_UNREADABLE] compose cannot read '/home/you/pacca/pacca-control-plane/dev/docker-compose.yml': `docker compose config` exited with status 1
+╰▶ fix: fix the compose file as compose's message above says, then run `pacca ps` again
+```
+
+## PACCA_DOCKER_DAEMON_DOWN
+
+- Why: docker's daemon does not answer `docker info`, and `pacca ps` needs it
+- Fix: start Docker Desktop or the docker daemon (`sudo service docker start`), or join the docker group, then run `pacca ps` again
+
+Example:
+
+```text
+[PACCA_DOCKER_DAEMON_DOWN] docker's daemon does not answer `docker info`, and `pacca ps` needs it
+╰▶ fix: start Docker Desktop or the docker daemon (`sudo service docker start`), or join the docker group, then run `pacca ps` again
+```
+
 ## PACCA_DOCTOR_FAILED
 
 - Why: the doctor checks 'settings' and 'workspace' failed

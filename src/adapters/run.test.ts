@@ -132,6 +132,59 @@ describe(createRunner, () => {
     expect(stdout).toBe("from the call kept\n");
   });
 
+  it("passes on no PACCA_<X>_DIR variable from its environment, while a call may set one", async () => {
+    const root = makeRoot();
+
+    const { runner } = runnerIn(
+      root,
+      'printf "%s|%s|%s|%s\\n" "$PACCA_CORTEX_API_DIR" "$PACCA_NOBODY_DIR" "$PACCA_CORTEX_UI_DIR" "$PACCA_WORKSPACE"',
+      {
+        env: {
+          PACCA_CORTEX_API_DIR: "/from/the/shell",
+          PACCA_CORTEX_UI_DIR: "/from/the/shell/too",
+          PACCA_NOBODY_DIR: "/nobody",
+          PACCA_WORKSPACE: "/kept",
+        },
+      }
+    );
+
+    const { stdout } = await runner.run("git", [], {
+      ...AS_STATUS,
+      cwd: root,
+      env: { PACCA_CORTEX_UI_DIR: "/from/the/link" },
+    });
+
+    expect(stdout).toBe("||/from/the/link|/kept\n");
+  });
+
+  it("hands the child's stdout to forward while the child runs, and returns none of it", async () => {
+    const root = makeRoot();
+    const seen = path.join(root, "seen");
+    const forwarded: string[] = [];
+
+    const { runner } = runnerIn(
+      root,
+      `echo one; i=0; while [ ! -e '${seen}' ] && [ $i -lt 300 ]; do /bin/sleep 0.01; i=$((i + 1)); done; if [ -e '${seen}' ]; then echo two; else echo 'forward never got one'; fi`
+    );
+
+    const { stdout } = await runner.run("git", [], {
+      ...AS_STATUS,
+      cwd: root,
+      forward: (text) => {
+        forwarded.push(text);
+
+        if (text.includes("one\n")) {
+          writeFileSync(seen, "");
+        }
+      },
+    });
+
+    expect({ stdout, forwarded: forwarded.join("") }).toStrictEqual({
+      forwarded: "one\ntwo\n",
+      stdout: "",
+    });
+  });
+
   it.each([
     { quiet: true, written: ["first\nlast\n"] },
     { quiet: false, written: [] },
@@ -195,6 +248,19 @@ describe(createRunner, () => {
     });
 
     const { tail } = await runner.run("git", [], { ...AS_STATUS, cwd: root });
+
+    expect({ tail, written }).toStrictEqual({ tail: ["failed"], written: [] });
+  });
+
+  it("writes none of a call's stderr when the call keeps it, and still keeps its tail", async () => {
+    const root = makeRoot();
+    const { runner, written } = runnerIn(root, "echo failed >&2; exit 1");
+
+    const { tail } = await runner.run("git", [], {
+      ...AS_STATUS,
+      cwd: root,
+      stderr: "keep",
+    });
 
     expect({ tail, written }).toStrictEqual({ tail: ["failed"], written: [] });
   });

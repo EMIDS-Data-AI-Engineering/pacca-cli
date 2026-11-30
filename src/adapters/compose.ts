@@ -1,0 +1,158 @@
+import { realpath } from "node:fs/promises";
+import path from "node:path";
+
+import type { Variant } from "../domain/commands.ts";
+import { parseRows } from "../domain/health.ts";
+import { PaccaError } from "../domain/problems.ts";
+import type { ComposeReason, Problem } from "../domain/problems.ts";
+import { checkoutVariables } from "../domain/repos.ts";
+import { parseStack } from "../domain/stack.ts";
+import type { Checkouts } from "../domain/stack.ts";
+import { composePlugin, daemonAnswers } from "./docker.ts";
+import { statOf, unlessGone } from "./files.ts";
+import type { Runner } from "./run.ts";
+import { readLinks } from "./workspace.ts";
+
+const COMPOSE_FILE = "docker-compose.yml";
+
+type Ran = Awaited<ReturnType<Runner["run"]>>;
+
+const realOrGiven = async (dir: string) =>
+  (await unlessGone(realpath(dir))) ?? dir;
+
+export const openStack = async ({
+  project,
+  runner,
+  variant,
+  workspace,
+}: {
+  readonly project: string;
+  readonly runner: Runner;
+  readonly variant: Variant;
+  readonly workspace: string;
+}) => {
+  const unreadable = (reason: ComposeReason) =>
+    new PaccaError([{ reason, variant, code: "PACCA_COMPOSE_UNREADABLE" }]);
+
+  const links = await readLinks(workspace);
+
+  const plane =
+    links.find(({ repo }) => repo === "pacca-control-plane")?.checkout ?? null;
+
+  if (plane === null) {
+    throw unreadable({ kind: "no-checkout" });
+  }
+
+  const file = path.join(plane, COMPOSE_FILE);
+  const stats = await statOf(file);
+
+  if (stats?.isFile() !== true) {
+    throw unreadable({ file, kind: "missing" });
+  }
+
+  const at = { variant, cwd: plane };
+  const env = { ...checkoutVariables(links), COMPOSE_PROJECT_NAME: project };
+
+  const compose = async (
+    args: readonly string[],
+    forward?: (text: string) => void
+  ) =>
+    await runner.run(
+      "docker",
+      ["compose", "-p", project, "-f", file, ...args],
+      {
+        ...at,
+        env,
+        forward,
+      }
+    );
+
+  const diagnosed = async (
+    { tail }: Ran,
+    needs: "daemon" | "plugin",
+    own: Problem
+  ) => {
+    runner.showTail(tail);
+
+    const plugin = await composePlugin(runner, at);
+
+    if (plugin?.usable !== true) {
+      return new PaccaError([
+        { variant, code: "PACCA_TOOL_MISSING", tool: "docker compose" },
+      ]);
+    }
+
+    if (needs === "daemon" && !(await daemonAnswers(runner, at))) {
+      return new PaccaError([{ variant, code: "PACCA_DOCKER_DAEMON_DOWN" }]);
+    }
+
+    return new PaccaError([own]);
+  };
+
+  const failed = async (args: readonly string[], ran: Ran) =>
+    await diagnosed(ran, "daemon", {
+      args,
+      variant,
+      code: "PACCA_COMPOSE_FAILED",
+      exit: ran.code,
+      signal: ran.signal,
+      tail: ran.tail,
+    });
+
+  return {
+    checkouts: new Map(
+      links.flatMap(({ checkout, repo }) =>
+        checkout === null ? [] : [[checkout, repo] as const]
+      )
+    ) satisfies Checkouts,
+    config: async () => {
+      const ran = await compose([
+        "config",
+        "--format",
+        "json",
+        "--no-env-resolution",
+      ]);
+
+      if (ran.code !== 0) {
+        throw await diagnosed(ran, "plugin", {
+          variant,
+          code: "PACCA_COMPOSE_UNREADABLE",
+          reason: {
+            file,
+            exit: ran.code,
+            kind: "refused",
+            signal: ran.signal,
+          },
+        });
+      }
+
+      const parsed = parseStack(ran.stdout);
+
+      if (!parsed.ok) {
+        throw unreadable({ ...parsed.reason, file });
+      }
+
+      const services = await Promise.all(
+        parsed.stack.services.map(async (service) => ({
+          ...service,
+          context:
+            service.context === null
+              ? null
+              : await realOrGiven(service.context),
+        }))
+      );
+
+      return { services };
+    },
+    ps: async () => {
+      const args = ["ps", "--all", "--format", "json"];
+      const ran = await compose(args);
+
+      if (ran.code !== 0) {
+        throw await failed(args, ran);
+      }
+
+      return parseRows(ran.stdout);
+    },
+  };
+};

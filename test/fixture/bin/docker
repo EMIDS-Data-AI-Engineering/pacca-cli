@@ -1,0 +1,284 @@
+#!/bin/sh
+# The e2e tests put this first on PATH in place of docker. It never reaches a
+# real daemon. These variables change what it does:
+#
+#   PACCA_TEST_DOCKER_LOG       append each call here: its directory, its
+#                               arguments, and the checkout variables and
+#                               COMPOSE_PROJECT_NAME it was given
+#   PACCA_TEST_DOCKER_STATE     a directory that holds the stack's state between
+#                               calls: `compose up` starts it, `compose down`
+#                               stops it
+#   PACCA_TEST_DOCKER_FAIL      fail one kind of call: version, config, up
+#   PACCA_TEST_DOCKER_DAEMON    `down` fails every call that needs the daemon
+#   PACCA_TEST_DOCKER_COMPOSE   `missing` makes docker have no compose plugin
+#   PACCA_TEST_DOCKER_COMPOSE_VERSION
+#                               the plugin's version, 5.7.1 when unset
+#   PACCA_TEST_DOCKER_PORTS     'service=port ...', the host port each service
+#                               publishes. No service publishes one otherwise,
+#                               so that no test asks a real server.
+#   PACCA_TEST_DOCKER_PS_FORM   `array` prints ps rows as one array, as older
+#                               compose versions do, rather than one per line
+#
+# After a failed `compose up`, ps reports backend restarting with exit status 1.
+
+SERVICES="backend frontend mail postgres synapse synapse_backend"
+
+log_call() {
+  [ -n "$PACCA_TEST_DOCKER_LOG" ] || return 0
+
+  {
+    printf 'call %s\n' "$PWD"
+    for arg in "$@"; do
+      printf 'arg %s\n' "$arg"
+    done
+    env | grep -E '^(PACCA_[A-Z0-9_]+_DIR|COMPOSE_PROJECT_NAME)=' | sort | sed 's/^/env /'
+    printf 'end\n'
+  } >>"$PACCA_TEST_DOCKER_LOG"
+}
+
+daemon_down() {
+  [ "$PACCA_TEST_DOCKER_DAEMON" = "down" ] || return 1
+  echo "failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory" >&2
+  return 0
+}
+
+json() {
+  printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+}
+
+# Resolve a path written relative to the compose file's directory, as compose
+# does: by its words, not through symlinks.
+beside() {
+  dir=$(dirname "$file")
+  rel=$1
+  while :; do
+    case $rel in
+    ../*)
+      dir=$(dirname "$dir")
+      rel=${rel#../}
+      ;;
+    *) break ;;
+    esac
+  done
+  printf '%s/%s' "$dir" "$rel"
+}
+
+# A build context or mount source: the variable's value when the compose file
+# reads the variable and pacca set it, and the default beside the file
+# otherwise.
+checkout() {
+  variable=$1
+  value=
+  if grep -q "\${$variable" "$file"; then
+    eval "value=\${$variable:-}"
+  fi
+  if [ -n "$value" ]; then
+    printf '%s' "$value"
+  else
+    beside "../$2"
+  fi
+}
+
+published() {
+  for pair in $PACCA_TEST_DOCKER_PORTS; do
+    if [ "${pair%%=*}" = "$1" ]; then
+      printf '"ports":[{"mode":"ingress","target":80,"published":"%s","protocol":"tcp"}],' "${pair#*=}"
+      return
+    fi
+  done
+}
+
+built() {
+  context=$(json "$(checkout "$2" "$3")")
+  printf '%s:{"build":{"context":%s,"dockerfile":"Dockerfile"},%s' "$(json "$1")" "$context" "$(published "$1")"
+}
+
+mounted() {
+  printf '"volumes":[{"type":"bind","source":%s,"target":"/app","bind":{}}]' "$(json "$(checkout "$1" "$2")")"
+}
+
+env_file() {
+  printf '"env_file":[{"path":%s,"required":false}],' "$(json "$(dirname "$file")/$1")"
+}
+
+config() {
+  if [ "$PACCA_TEST_DOCKER_FAIL" = "config" ]; then
+    echo "yaml: line 3: mapping values are not allowed in this context" >&2
+    exit 1
+  fi
+
+  printf '{"name":%s,"services":{' "$(json "$project")"
+  built backend PACCA_CORTEX_API_DIR pacca-cortex-api
+  env_file .env.session-signing
+  printf '"environment":{"DATABASE_URL":"postgresql://pacca:hunter2@postgres:5432/pacca"},'
+  mounted PACCA_CORTEX_API_DIR pacca-cortex-api
+  printf '},'
+  built frontend PACCA_CORTEX_UI_DIR pacca-cortex-ui
+  printf '"image":null},'
+  printf '"mail":{%s"image":"maildev/maildev"},' "$(published mail)"
+  printf '"postgres":{"environment":{"POSTGRES_PASSWORD":"hunter2"},"healthcheck":{"test":["CMD","pg_isready"]},"image":"pgvector/pgvector:pg16"},'
+  printf '"synapse":{%s"image":"synapse-ui"},' "$(published synapse)"
+  built synapse_backend PACCA_SYNAPSE_API_DIR pacca-synapse-api
+  env_file .env.session-verify
+  printf '"environment":{"DATABASE_URL":"postgresql://pacca:hunter2@postgres:5432/pacca?options=-csearch_path%%3Dsynapse"},'
+  mounted PACCA_SYNAPSE_API_DIR pacca-synapse-api
+  printf '}},"volumes":{}}\n'
+}
+
+state() {
+  cat "$PACCA_TEST_DOCKER_STATE/stack" 2>/dev/null
+}
+
+row() {
+  printf '{"ID":"%s","Name":"%s-%s-1","Service":"%s","State":"%s","Health":"%s","ExitCode":%s,"Labels":"com.docker.compose.oneoff=False,com.docker.compose.project=%s,com.docker.compose.service=%s","Publishers":null}' \
+    "$1" "$project" "$1" "$1" "$2" "$3" "$4" "$project" "$1"
+}
+
+ps() {
+  daemon_down && exit 1
+
+  stack=$(state)
+  [ -n "$stack" ] || exit 0
+
+  rows=
+  for service in $SERVICES; do
+    if [ "$service" = backend ] && [ "$stack" = failed ]; then
+      one=$(row "$service" restarting "" 1)
+    elif [ "$service" = postgres ]; then
+      one=$(row "$service" running healthy 0)
+    else
+      one=$(row "$service" running "" 0)
+    fi
+    if [ "$PACCA_TEST_DOCKER_PS_FORM" = "array" ]; then
+      rows="${rows:+$rows,}$one"
+    else
+      printf '%s\n' "$one"
+    fi
+  done
+
+  [ "$PACCA_TEST_DOCKER_PS_FORM" = "array" ] && printf '[%s]\n' "$rows"
+  exit 0
+}
+
+up() {
+  daemon_down && exit 1
+  mkdir -p "$PACCA_TEST_DOCKER_STATE"
+
+  if [ "$PACCA_TEST_DOCKER_FAIL" = "up" ]; then
+    echo failed >"$PACCA_TEST_DOCKER_STATE/stack"
+    echo "dependency failed to start: container $project-backend-1 is unhealthy" >&2
+    exit 1
+  fi
+
+  echo up >"$PACCA_TEST_DOCKER_STATE/stack"
+}
+
+logs() {
+  daemon_down && exit 1
+
+  prefix=yes
+  named=
+  for arg in "$@"; do
+    case $arg in
+    --no-log-prefix) prefix= ;;
+    -*) ;;
+    *) named="$named $arg" ;;
+    esac
+  done
+
+  for service in $named; do
+    case " $SERVICES " in
+    *" $service "*) ;;
+    *)
+      echo "no such service: $service" >&2
+      exit 1
+      ;;
+    esac
+  done
+
+  for service in $named; do
+    for line in "$service started" "$service listening"; do
+      if [ -n "$prefix" ]; then
+        printf '%s-1  | %s\n' "$service" "$line"
+      else
+        printf '%s\n' "$line"
+      fi
+    done
+  done
+}
+
+compose() {
+  if [ "$PACCA_TEST_DOCKER_COMPOSE" = "missing" ]; then
+    echo "docker: unknown command: docker compose" >&2
+    exit 1
+  fi
+
+  project=
+  file=
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+    -p | --project-name)
+      project=$2
+      shift 2
+      ;;
+    -f | --file)
+      file=$2
+      shift 2
+      ;;
+    *) break ;;
+    esac
+  done
+
+  subcommand=$1
+  shift
+
+  case $subcommand in
+  version)
+    echo "Docker Compose version v${PACCA_TEST_DOCKER_COMPOSE_VERSION:-5.7.1}"
+    exit 0
+    ;;
+  esac
+
+  if [ ! -f "$file" ]; then
+    echo "compose file \"$file\" is invalid: open $file: no such file or directory" >&2
+    exit 1
+  fi
+
+  case $subcommand in
+  config) config ;;
+  ps) ps ;;
+  up) up ;;
+  down)
+    daemon_down && exit 1
+    rm -f "$PACCA_TEST_DOCKER_STATE/stack"
+    ;;
+  logs) logs "$@" ;;
+  *)
+    echo "docker stub: no answer for compose $subcommand" >&2
+    exit 99
+    ;;
+  esac
+}
+
+log_call "$@"
+
+case $1 in
+info)
+  daemon_down && exit 1
+  echo "Server Version: 29.9.3"
+  ;;
+version)
+  if [ "$PACCA_TEST_DOCKER_FAIL" = "version" ] || daemon_down; then
+    exit 1
+  fi
+  echo "29.9.3"
+  ;;
+compose)
+  shift
+  compose "$@"
+  ;;
+*)
+  echo "docker stub: no answer for $*" >&2
+  exit 99
+  ;;
+esac

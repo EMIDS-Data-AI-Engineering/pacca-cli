@@ -6,6 +6,7 @@ import path from "node:path";
 
 import type { Variant } from "../domain/commands.ts";
 import { PaccaError } from "../domain/problems.ts";
+import { isCheckoutVariable } from "../domain/repos.ts";
 import type { Env } from "../domain/settings.ts";
 import type { Program } from "../domain/tools.ts";
 import { hasErrorCode } from "../utils/node-error.ts";
@@ -72,6 +73,15 @@ type Writer = Pick<NodeJS.WritableStream, "write">;
 
 export type CallEnv = Env & { readonly PATH?: never };
 
+type Forward = (text: string) => void;
+
+type StderrMode = "keep" | "stream";
+
+const withoutCheckoutVariables = (env: Env) =>
+  Object.fromEntries(
+    Object.entries(env).filter(([name]) => !isCheckoutVariable(name))
+  );
+
 export const createRunner = ({
   env,
   quiet,
@@ -81,15 +91,27 @@ export const createRunner = ({
   readonly quiet: boolean;
   readonly stderr: Writer;
 }) => {
+  const passed = withoutCheckoutVariables(env);
+
   const start = async (
     file: string,
     program: Program,
     args: readonly string[],
-    { cwd, extra }: { readonly cwd: string; readonly extra: CallEnv }
+    {
+      cwd,
+      extra,
+      forward,
+      mode,
+    }: {
+      readonly cwd: string;
+      readonly extra: CallEnv;
+      readonly forward: Forward | undefined;
+      readonly mode: StderrMode;
+    }
   ) => {
     const child = spawn(file, args, {
       cwd,
-      env: { ...env, ...extra },
+      env: { ...passed, ...extra },
       argv0: program,
       stdio: ["inherit", "pipe", "pipe"],
     });
@@ -99,14 +121,18 @@ export const createRunner = ({
 
     child.stdout.setEncoding("utf-8");
     child.stdout.on("data", (chunk: string) => {
-      stdout += chunk;
+      if (forward === undefined) {
+        stdout += chunk;
+      } else {
+        forward(chunk);
+      }
     });
 
     child.stderr.setEncoding("utf-8");
     child.stderr.on("data", (chunk: string) => {
       tail.add(chunk);
 
-      if (!quiet) {
+      if (!quiet && mode === "stream") {
         stderr.write(chunk);
       }
     });
@@ -128,12 +154,16 @@ export const createRunner = ({
       args: readonly string[],
       {
         cwd,
+        forward,
         variant,
         env: extra = {},
+        stderr: mode = "stream",
       }: {
         readonly cwd: string;
         readonly variant: Variant;
         readonly env?: CallEnv;
+        readonly forward?: Forward | undefined;
+        readonly stderr?: StderrMode;
       }
     ) => {
       const file = await findOnPath(program, env.PATH);
@@ -145,7 +175,12 @@ export const createRunner = ({
       }
 
       try {
-        return await start(file, program, args, { cwd, extra });
+        return await start(file, program, args, {
+          cwd,
+          extra,
+          forward,
+          mode,
+        });
       } catch (error) {
         throw new Error(`could not start ${program} in '${cwd}'`, {
           cause: error,

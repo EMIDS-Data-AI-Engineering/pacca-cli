@@ -2,6 +2,7 @@ import { Command, CommanderError } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
 import { doctor } from "../actions/doctor.ts";
+import { ps } from "../actions/ps.ts";
 import { status } from "../actions/status.ts";
 import type { Host } from "../adapters/host.ts";
 import { watchPipes } from "../adapters/output.ts";
@@ -20,6 +21,7 @@ import type { Json } from "../domain/envelope.ts";
 import { EXIT_STATUS_BY_STOP } from "../domain/exit.ts";
 import { exitStatusOf, PaccaError } from "../domain/problems.ts";
 import type { Problem, Problems } from "../domain/problems.ts";
+import { renderPs } from "../domain/ps-view.ts";
 import { parseRepoNames } from "../domain/repos.ts";
 import { readSettings } from "../domain/settings.ts";
 import type { Env, SavedSettings } from "../domain/settings.ts";
@@ -149,6 +151,9 @@ const ACTIONS: Partial<
       { ...(await doctor(context)), resultOnFailure: "keep" },
       renderDoctor
     );
+  },
+  ps: async (context, finish) => {
+    finish({ ...(await ps(context)), resultOnFailure: "leave-out" }, renderPs);
   },
   status: async (context, finish) => {
     const outcome = await status(context);

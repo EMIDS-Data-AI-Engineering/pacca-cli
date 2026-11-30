@@ -1,11 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { REPO_NAMES } from "../support/repos.ts";
 import type { TestRepo } from "../support/repos.ts";
 
 export const TEST_ORG = "TestOrg";
+
+const SEEDS = fileURLToPath(new URL("seeds", import.meta.url));
 
 const WITHOUT_LOCAL: ReadonlySet<TestRepo> = new Set([
   "pacca-container-orchestrator",
@@ -64,6 +67,11 @@ export const buildFixture = (root: string, realGit: Git) => {
     mkdirSync(seed, { recursive: true });
     git(seed, ["init", "--quiet", `--initial-branch=${dev}`]);
     writeFileSync(path.join(seed, "README.md"), `# ${repo}\n`);
+
+    if (existsSync(path.join(SEEDS, repo))) {
+      cpSync(path.join(SEEDS, repo), seed, { recursive: true });
+    }
+
     git(seed, ["add", "--all"]);
     git(seed, ["commit", "--quiet", "--message", `${repo} on dev`]);
 

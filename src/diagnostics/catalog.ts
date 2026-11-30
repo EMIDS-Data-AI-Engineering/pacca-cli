@@ -3,6 +3,8 @@ import type { Diagnostic } from "nostics";
 
 import { listOf, shellCommand } from "../domain/format.ts";
 import type {
+  ComposeReason,
+  ComposeReasonKind,
   ConfigReason,
   ConfigReasonKind,
   Problem,
@@ -11,6 +13,7 @@ import type {
   SettingReason,
 } from "../domain/problems.ts";
 import { REPOS, shortName } from "../domain/repos.ts";
+import { TOOLS } from "../domain/tools.ts";
 import { WORKSPACE_SOURCE } from "../domain/workspace.ts";
 
 const REPO_LIST = listOf(REPOS.map((name) => shortName(name)));
@@ -57,7 +60,10 @@ const configWhy = <Kind extends ConfigReasonKind>(reason: ConfigReason<Kind>) =>
 const endingOf = ({
   exit,
   signal,
-}: Pick<ProblemFields["PACCA_GIT_FAILED"], "exit" | "signal">) =>
+}: {
+  readonly exit: number | null;
+  readonly signal: string | null;
+}) =>
   exit === null
     ? `was stopped by ${signal ?? "a signal"}`
     : `exited with status ${exit}`;
@@ -67,6 +73,44 @@ const lastWords = (tail: readonly string[]) => {
 
   return said === undefined ? "" : `: ${said.trim()}`;
 };
+
+type ComposeWhy = {
+  readonly [Kind in ComposeReasonKind]: (reason: ComposeReason<Kind>) => string;
+};
+
+const COMPOSE_WHY: ComposeWhy = {
+  "bad-shape": ({ file, path }) => {
+    const config = `the compose config of '${file}'`;
+
+    return path === ""
+      ? `${config} is not in the form pacca reads`
+      : `${config} has '${path}' in a form pacca does not read`;
+  },
+  missing: ({ file }) =>
+    `pacca-control-plane's checkout has no compose file '${file}'`,
+  "no-checkout": () =>
+    "pacca-control-plane has no checkout, so there is no compose file to read",
+  "not-json": ({ file }) =>
+    `\`docker compose config --format json\` printed something other than JSON for '${file}'`,
+  refused: ({ exit, file, signal }) =>
+    `compose cannot read '${file}': \`docker compose config\` ${endingOf({ exit, signal })}`,
+};
+
+const COMPOSE_FIX = {
+  "bad-shape":
+    "report it as a bug in pacca, with what `docker compose version` prints",
+  missing:
+    "link pacca-control-plane to a branch whose checkout has docker-compose.yml with `pacca link pacca-control-plane <branch>`",
+  "no-checkout": "run `pacca sync pacca-control-plane`",
+  "not-json": "check that `docker compose version` reports version 2 or later",
+  refused: "fix the compose file as compose's message above says",
+} as const satisfies Record<ComposeReasonKind, string>;
+
+const composeWhy = <Kind extends ComposeReasonKind>(
+  reason: ComposeReason<Kind>
+) => COMPOSE_WHY[reason.kind](reason);
+
+const again = (variant: string) => `then run \`pacca ${variant}\` again`;
 
 const didYouMean = (closest: string | null, rest: string) =>
   closest === null
@@ -84,6 +128,43 @@ interface Entry<Code extends ProblemCode> {
 type Entries = { readonly [Code in ProblemCode]: Entry<Code> };
 
 export const ENTRIES: Entries = {
+  PACCA_COMPOSE_FAILED: {
+    example: {
+      args: ["ps", "--all", "--format", "json"],
+      code: "PACCA_COMPOSE_FAILED",
+      exit: 1,
+      signal: null,
+      tail: ["no such service: backend"],
+      variant: "ps",
+    },
+    fix: ({ variant }) => `fix what compose reports above, ${again(variant)}`,
+    why: (fields) =>
+      `\`${shellCommand(["docker", "compose", ...fields.args])}\` ${endingOf(fields)}${lastWords(fields.tail)}`,
+  },
+  PACCA_COMPOSE_UNREADABLE: {
+    example: {
+      code: "PACCA_COMPOSE_UNREADABLE",
+      reason: {
+        exit: 1,
+        file: "/home/you/pacca/pacca-control-plane/dev/docker-compose.yml",
+        kind: "refused",
+        signal: null,
+      },
+      variant: "ps",
+    },
+    fix: ({ reason, variant }) =>
+      reason.kind === "bad-shape"
+        ? COMPOSE_FIX[reason.kind]
+        : `${COMPOSE_FIX[reason.kind]}, ${again(variant)}`,
+    why: ({ reason }) => composeWhy(reason),
+  },
+  PACCA_DOCKER_DAEMON_DOWN: {
+    example: { code: "PACCA_DOCKER_DAEMON_DOWN", variant: "ps" },
+    fix: ({ variant }) =>
+      `start Docker Desktop or the docker daemon (\`sudo service docker start\`), or join the docker group, ${again(variant)}`,
+    why: ({ variant }) =>
+      `docker's daemon does not answer \`docker info\`, and \`pacca ${variant}\` needs it`,
+  },
   PACCA_DOCTOR_FAILED: {
     example: { checks: ["settings", "workspace"], code: "PACCA_DOCTOR_FAILED" },
     fix: () => "follow each failed check's fix, then run `pacca doctor` again",
@@ -176,9 +257,9 @@ export const ENTRIES: Entries = {
   PACCA_TOOL_MISSING: {
     example: { code: "PACCA_TOOL_MISSING", tool: "git", variant: "status" },
     fix: ({ tool, variant }) =>
-      `install ${tool}, then run \`pacca ${variant}\` again`,
+      `install ${TOOLS[tool].product}, ${again(variant)}`,
     why: ({ tool, variant }) =>
-      `${tool} is not on PATH, and \`pacca ${variant}\` needs it`,
+      `${TOOLS[tool].missing}, and \`pacca ${variant}\` needs it`,
   },
   PACCA_UNEXPECTED: {
     example: {

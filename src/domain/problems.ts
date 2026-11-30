@@ -35,7 +35,38 @@ export type ConfigReason<Kind extends ConfigReasonKind = ConfigReasonKind> = {
   readonly [K in Kind]: { readonly kind: K } & ConfigReasonFields[K];
 }[Kind];
 
+interface ComposeReasonFields {
+  readonly "bad-shape": { readonly file: string; readonly path: string };
+  readonly missing: { readonly file: string };
+  readonly "no-checkout": NoFields;
+  readonly "not-json": { readonly file: string };
+  readonly refused: {
+    readonly exit: number | null;
+    readonly file: string;
+    readonly signal: string | null;
+  };
+}
+
+export type ComposeReasonKind = keyof ComposeReasonFields;
+
+export type ComposeReason<Kind extends ComposeReasonKind = ComposeReasonKind> =
+  {
+    readonly [K in Kind]: { readonly kind: K } & ComposeReasonFields[K];
+  }[Kind];
+
 export interface ProblemFields {
+  readonly PACCA_COMPOSE_FAILED: {
+    readonly args: readonly string[];
+    readonly exit: number | null;
+    readonly signal: string | null;
+    readonly tail: readonly string[];
+    readonly variant: Variant;
+  };
+  readonly PACCA_COMPOSE_UNREADABLE: {
+    readonly reason: ComposeReason;
+    readonly variant: Variant;
+  };
+  readonly PACCA_DOCKER_DAEMON_DOWN: { readonly variant: Variant };
   readonly PACCA_DOCTOR_FAILED: {
     readonly checks: readonly [CheckId, ...CheckId[]];
   };
@@ -92,6 +123,9 @@ export type Problem<Code extends ProblemCode = ProblemCode> = {
 }[Code];
 
 export const EXIT_STATUS_BY_CODE = {
+  PACCA_COMPOSE_FAILED: 1,
+  PACCA_COMPOSE_UNREADABLE: 1,
+  PACCA_DOCKER_DAEMON_DOWN: 1,
   PACCA_DOCTOR_FAILED: 1,
   PACCA_GIT_FAILED: 1,
   PACCA_INVALID_CONFIG: 2,
