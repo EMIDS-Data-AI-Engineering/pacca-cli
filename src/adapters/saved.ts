@@ -7,6 +7,7 @@ import * as z from "zod";
 import { BranchSchema } from "../domain/branch.ts";
 import type { ConfigReason, Problem } from "../domain/problems.ts";
 import type { Env } from "../domain/settings.ts";
+import { parseJson } from "../utils/json.ts";
 import { hasErrorCode } from "../utils/node-error.ts";
 import { userDirs } from "../utils/xdg.ts";
 
@@ -40,27 +41,17 @@ const outcome = (
   saved: Saved
 ) => ({ problems, saved });
 
-const parseJson = (text: string) => {
-  try {
-    const json: unknown = JSON.parse(text);
-
-    return { json };
-  } catch (error) {
-    return { error };
-  }
-};
-
 export const parseConfig = (file: string, text: string) => {
   const parsed = parseJson(text);
 
-  if ("error" in parsed) {
+  if (!parsed.ok) {
     return outcome(
       [{ ...invalid(file, { kind: "not-json" }), cause: parsed.error }],
       NOTHING_SAVED
     );
   }
 
-  const result = ConfigSchema.safeParse(parsed.json, { reportInput: true });
+  const result = ConfigSchema.safeParse(parsed.value, { reportInput: true });
 
   if (result.success) {
     return outcome([], result.data);

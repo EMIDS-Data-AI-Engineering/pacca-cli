@@ -47,3 +47,23 @@ export const parseRepoNames = (typed: readonly string[]) => {
     ),
   };
 };
+
+export const variableOf = (repo: RepoName) =>
+  `${repo.toUpperCase().replaceAll("-", "_")}_DIR`;
+
+const CHECKOUT_VARIABLE = /^PACCA_[A-Z0-9_]+_DIR$/u;
+
+export const isCheckoutVariable = (name: string) =>
+  CHECKOUT_VARIABLE.test(name);
+
+export const checkoutVariables = (
+  links: readonly {
+    readonly checkout: string | null;
+    readonly repo: RepoName;
+  }[]
+) =>
+  Object.fromEntries(
+    links.flatMap(({ checkout, repo }) =>
+      checkout === null ? [] : [[variableOf(repo), checkout] as const]
+    )
+  );

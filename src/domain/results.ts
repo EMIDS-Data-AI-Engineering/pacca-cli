@@ -68,3 +68,34 @@ export type StatusResult = Result<{
   readonly repos: readonly RepoStatus[];
   readonly hints: readonly Hint[];
 }>;
+
+export type Health = "healthy" | "starting" | "unhealthy";
+
+export type ServiceStatus = Result<{
+  readonly name: string;
+  readonly repo: RepoName | null;
+  readonly state: string;
+  readonly health: Health | null;
+  readonly exitCode: number | null;
+  readonly up: boolean;
+}>;
+
+export type PageStatus = Result<{
+  readonly label: string;
+  readonly service: string;
+  readonly url: string;
+  readonly answers: boolean;
+}>;
+
+export type PsResult = Result<{
+  readonly up: boolean;
+  readonly services: readonly ServiceStatus[];
+  readonly pages: readonly PageStatus[];
+}>;
+
+export type LogsResult = Result<{
+  readonly services: readonly {
+    readonly service: string;
+    readonly lines: readonly string[];
+  }[];
+}>;
