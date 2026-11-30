@@ -23,17 +23,30 @@
 
 SERVICES="backend frontend mail postgres synapse synapse_backend"
 
+# Calls that run at once take turns appending their records, so that their lines
+# do not mix. mkdir either makes the lock or fails, so it serves as one. A call
+# holds it only while it appends, so a lock still there after 5 seconds was left
+# by a killed call: the waiting call then appends anyway and removes it.
 log_call() {
   [ -n "$PACCA_TEST_DOCKER_LOG" ] || return 0
 
-  {
+  record=$(
     printf 'call %s\n' "$PWD"
     for arg in "$@"; do
       printf 'arg %s\n' "$arg"
     done
     env | grep -E '^(PACCA_[A-Z0-9_]+_DIR|COMPOSE_PROJECT_NAME)=' | sort | sed 's/^/env /'
-    printf 'end\n'
-  } >>"$PACCA_TEST_DOCKER_LOG"
+    printf 'end'
+  )
+  lock="$PACCA_TEST_DOCKER_LOG.lock"
+  tries=0
+  until mkdir "$lock" 2>/dev/null || [ "$tries" -ge 500 ]; do
+    sleep 0.01
+    tries=$((tries + 1))
+  done
+
+  printf '%s\n' "$record" >>"$PACCA_TEST_DOCKER_LOG"
+  rmdir "$lock" 2>/dev/null
 }
 
 daemon_down() {
