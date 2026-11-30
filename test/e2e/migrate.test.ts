@@ -1,4 +1,10 @@
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -580,7 +586,7 @@ describe("pacca migrate", () => {
     });
   });
 
-  it("stops at the env-file step when the session key is missing and python3 is not on PATH", () => {
+  it("stops at the env-file step when the session key is missing and python3 is not on PATH, naming python3 and the session key", () => {
     const sandbox = makeMigratingStack();
 
     const run = pacca(["migrate"], {
@@ -590,14 +596,53 @@ describe("pacca migrate", () => {
 
     expect({
       calls: stackCalls(sandbox),
-      code: /\[(?<code>PACCA_\w+)\] python3/u.exec(run.stderr)?.groups?.code,
       status: run.status,
-      step: run.stderr.includes(header(3, "Env files")),
+      stderr: run.stderr.slice(run.stderr.indexOf(header(3, "Env files"))),
     }).toStrictEqual({
       calls: [CONFIG, VARIABLES],
-      code: "PACCA_TOOL_MISSING",
       status: 1,
-      step: true,
+      stderr: [
+        lines(header(3, "Env files")),
+        problemText(
+          "PACCA_TOOL_MISSING",
+          "python3 is not on PATH, and `pacca migrate` needs it to make the session key",
+          `install python3, ${AGAIN}`
+        ),
+      ].join(""),
+    });
+  });
+
+  it("runs no session key script for a compose file that reads no key file", () => {
+    const sandbox = makeMigratingStack();
+    const file = composeFileOf(sandbox);
+
+    writeFileSync(
+      file,
+      readFileSync(file, "utf-8").replaceAll(
+        /^ {4}env_file:\n {6}- path: \.env\.session-\w+\n {8}required: false\n/gmu,
+        ""
+      )
+    );
+
+    const run = pacca(["migrate"], {
+      sandbox,
+      env: { PATH: toolsBin(sandbox, ["openssl", "python3"]) },
+    });
+
+    expect({
+      keys: KEY_FILES.map((name) => existsSync(keyFile(sandbox, name))),
+      status: run.status,
+      step: run.stderr.slice(
+        run.stderr.indexOf(header(3, "Env files")),
+        run.stderr.indexOf(header(4, "Building the images"))
+      ),
+    }).toStrictEqual({
+      keys: [false, false],
+      status: 0,
+      step: lines(
+        header(3, "Env files"),
+        "✓ every env file the compose config reads exists"
+      ),
     });
   });
 
