@@ -10,6 +10,7 @@ import {
   startOutput,
 } from "../adapters/install-files.ts";
 import { readLink } from "../adapters/links.ts";
+import { readNodeMajor } from "../adapters/node.ts";
 import type { Runner } from "../adapters/run.ts";
 import { endingOf, listOf, plural, shellCommand } from "../domain/format.ts";
 import {
@@ -30,7 +31,6 @@ import type { Problem } from "../domain/problems.ts";
 import {
   fingerprintText,
   imageNodeMajor,
-  nodeMajorOf,
   OUTPUT_DIRS,
   recipesOf,
 } from "../domain/recipes.ts";
@@ -281,17 +281,14 @@ const noteNodeMajors = async (
     due.flatMap(({ recipe, repo }) => (recipe.kind === "node" ? [repo] : []))
   );
 
-  if (uis.size === 0 || (await runner.find("node")) === null) {
+  if (uis.size === 0) {
     return;
   }
 
-  const printed = await runner.run("node", ["--version"], {
+  const { major: host } = await readNodeMajor(runner, {
     cwd,
-    stderr: "keep",
     variant: INSTALL,
   });
-
-  const host = printed.code === 0 ? nodeMajorOf(printed.stdout) : null;
 
   if (host === null) {
     return;
