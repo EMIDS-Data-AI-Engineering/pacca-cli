@@ -158,6 +158,8 @@ export interface Run {
 
 export const dockerLog = ({ root }: Sandbox) => path.join(root, "docker.log");
 
+export const gitLog = ({ root }: Sandbox) => path.join(root, "git.log");
+
 const keptSecret = (stdout: string, stderr: string) => {
   expect(`${stdout}${stderr}`).not.toContain(SECRET);
 };
@@ -179,6 +181,7 @@ export const processOptions = ({
       PACCA_GITHUB_ORG: TEST_ORG,
       PACCA_TEST_DOCKER_LOG: dockerLog(sandbox),
       PACCA_TEST_DOCKER_STATE: path.join(sandbox.root, "docker"),
+      PACCA_TEST_GIT_LOG: gitLog(sandbox),
       PACCA_TEST_GIT_STATE: path.join(sandbox.root, "git"),
       PACCA_TEST_GIT_VERSION: GIT_VERSION,
       PACCA_TEST_REAL_GIT: REAL_GIT,

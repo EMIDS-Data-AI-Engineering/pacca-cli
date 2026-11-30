@@ -81,7 +81,7 @@ export const syncRowLine = (
   const cells = [
     padded(repo, repo, widths.repo),
     padded(colour(shownBranch), shownBranch, widths.branch),
-    sha,
+    sha ?? "",
     ...(note === "" ? [] : [note]),
   ];
 

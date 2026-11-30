@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { gitCalls } from "../support/calls.ts";
 import { makeSandbox, processOptions } from "../support/helpers.ts";
 import type { Env, Sandbox } from "../support/helpers.ts";
 import { FIXTURE_BIN } from "../support/programs.ts";
@@ -17,9 +18,13 @@ const urlOf = (repo: string) => `https://github.com/TestOrg/${repo}.git`;
 const UNREACHABLE =
   "fatal: unable to access 'https://github.com/': Could not resolve host: github.com\n";
 
-const git = (args: readonly string[], env: Env = {}) => {
+const git = (
+  args: readonly string[],
+  env: Env = {},
+  sandbox: Sandbox = makeSandbox()
+) => {
   const { status, stderr, stdout } = spawnSync(STUB, args, {
-    ...processOptions({ env }),
+    ...processOptions({ env, sandbox }),
     encoding: "utf-8",
   });
 
@@ -117,7 +122,7 @@ describe("the git stub", () => {
     mkdirSync(counts);
 
     const env = {
-      PACCA_TEST_GIT_COUNT_DIR: counts,
+      PACCA_TEST_GIT_COUNTS: counts,
       PACCA_TEST_GIT_FAIL: "ls-remote",
       PACCA_TEST_GIT_FAIL_TIMES: "2",
     };
@@ -141,6 +146,35 @@ describe("the git stub", () => {
     ).toBe("fatal: repository not found\n");
   });
 
+  it("logs every call, a failed one and --version included, with its directory and arguments", async () => {
+    const sandbox = makeSandbox();
+    const env = { PACCA_TEST_GIT_FAIL: "ls-remote" };
+
+    git(["--version"], env, sandbox);
+    git(
+      ["-C", sandbox.home, "ls-remote", urlOf("pacca-cortex-api")],
+      env,
+      sandbox
+    );
+    await Promise.all(
+      Array.from({ length: 4 }, async () => await statusOf(sandbox, {}))
+    );
+
+    expect(gitCalls(sandbox)).toStrictEqual([
+      { args: ["--version"], cwd: sandbox.cwd, env: {} },
+      {
+        args: ["-C", sandbox.home, "ls-remote", urlOf("pacca-cortex-api")],
+        cwd: sandbox.cwd,
+        env: {},
+      },
+      ...Array.from({ length: 4 }, () => ({
+        args: ["ls-remote", urlOf("pacca-cortex-api")],
+        cwd: sandbox.cwd,
+        env: {},
+      })),
+    ]);
+  });
+
   it("refuses to count without a directory to count in", () => {
     expect(
       git(["ls-remote", urlOf("pacca-cortex-api")], {
@@ -150,7 +184,7 @@ describe("the git stub", () => {
     ).toStrictEqual({
       status: 2,
       stderr:
-        "PACCA_TEST_GIT_FAIL_TIMES needs PACCA_TEST_GIT_COUNT_DIR to be a directory\n",
+        "PACCA_TEST_GIT_FAIL_TIMES needs PACCA_TEST_GIT_COUNTS to be a directory\n",
       stdout: "",
     });
   });

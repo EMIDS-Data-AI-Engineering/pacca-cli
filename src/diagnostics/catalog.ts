@@ -250,7 +250,7 @@ const MAKE_WORKSPACE = {
     fix: (source: string) =>
       `give ${source} a directory that is missing, empty, or a workspace, or move those entries aside`,
     why: (named: string, { entries }: MakeWorkspaceReason<"occupied">) =>
-      `${named} is not a workspace, and pacca makes one only in a directory that is missing or empty, but it holds ${entriesOf(entries)}`,
+      `${named} is not a workspace, and pacca makes one only in a directory that is missing, empty, or left by a sync that failed, but it holds ${entriesOf(entries)}`,
   },
 } as const;
 

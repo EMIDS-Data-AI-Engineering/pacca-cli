@@ -127,7 +127,7 @@ export type SyncHow =
 export type SyncRow = Result<{
   readonly repo: RepoName;
   readonly branch: string | null;
-  readonly sha: string;
+  readonly sha: string | null;
   readonly how: SyncHow;
 }>;
 

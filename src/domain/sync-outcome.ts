@@ -107,7 +107,7 @@ export const planUpdate = (
 
 export const howOf = ({ how, onOrigin }: Target) =>
   (how === "pinned"
-    ? { onOrigin, kind: how }
+    ? { kind: how, onOrigin }
     : { kind: how }) satisfies SyncHow;
 
 export const leftMessage = ({

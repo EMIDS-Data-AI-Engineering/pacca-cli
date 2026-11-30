@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 
-import { dockerLog } from "./helpers.ts";
+import { dockerLog, gitLog } from "./helpers.ts";
 import type { Sandbox } from "./helpers.ts";
 
 interface Call {
@@ -30,8 +30,7 @@ const callOf = (lines: readonly string[]) => {
   return call;
 };
 
-export const dockerCalls = (sandbox: Sandbox) => {
-  const log = dockerLog(sandbox);
+const callsIn = (log: string) => {
   const lines = existsSync(log) ? readFileSync(log, "utf-8").split("\n") : [];
   const records: string[][] = [];
 
@@ -45,3 +44,8 @@ export const dockerCalls = (sandbox: Sandbox) => {
 
   return records.map((record) => callOf(record));
 };
+
+export const dockerCalls = (sandbox: Sandbox) => callsIn(dockerLog(sandbox));
+
+/** Each call pacca made to git, through the stub, in the order they began. */
+export const gitCalls = (sandbox: Sandbox) => callsIn(gitLog(sandbox));

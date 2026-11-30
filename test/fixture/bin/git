@@ -2,12 +2,14 @@
 # The e2e tests put this first on PATH. It runs the real git, whose path the
 # test helper passes in PACCA_TEST_REAL_GIT. These variables change that:
 #
+#   PACCA_TEST_GIT_LOG         append each call here: its directory and its
+#                              arguments, in the docker stub's form
 #   PACCA_TEST_GIT_VERSION     answer `git --version` with this version
 #   PACCA_TEST_GIT_FAIL        fail these subcommands, separated by spaces, as
 #                              git does when it cannot reach the remote
 #   PACCA_TEST_GIT_FAIL_MATCH  fail only calls whose arguments hold this text
 #   PACCA_TEST_GIT_FAIL_TIMES  fail only the first this many of those calls,
-#                              counted with mkdir in PACCA_TEST_GIT_COUNT_DIR,
+#                              counted with mkdir in PACCA_TEST_GIT_COUNTS,
 #                              so that calls running at once agree
 #   PACCA_TEST_GIT_MESSAGE     print this on stderr in place of git's message
 #   PACCA_TEST_GIT_SLOW        make this subcommand nap for 30 seconds before it
@@ -16,6 +18,30 @@
 #                              SIGTERM it gets to <state>/signals and exits 1.
 #   PACCA_TEST_GIT_IGNORE_TERM a napping call writes SIGTERM down and goes on
 #   PACCA_TEST_GIT_STATE       the directory that holds <state>
+
+# Calls that run at once take turns appending, as the docker stub's do.
+log_call() {
+  [ -n "$PACCA_TEST_GIT_LOG" ] || return 0
+
+  record=$(
+    printf 'call %s\n' "$PWD"
+    for arg in "$@"; do
+      printf 'arg %s\n' "$arg"
+    done
+    printf 'end'
+  )
+  lock="$PACCA_TEST_GIT_LOG.lock"
+  tries=0
+  until mkdir "$lock" 2>/dev/null || [ "$tries" -ge 500 ]; do
+    sleep 0.01
+    tries=$((tries + 1))
+  done
+
+  printf '%s\n' "$record" >>"$PACCA_TEST_GIT_LOG"
+  rmdir "$lock" 2>/dev/null
+}
+
+log_call "$@"
 
 if [ "$1" = "--version" ] && [ -n "$PACCA_TEST_GIT_VERSION" ]; then
   echo "git version $PACCA_TEST_GIT_VERSION"
@@ -39,14 +65,14 @@ subcommand() {
 }
 
 counted() {
-  if [ ! -d "$PACCA_TEST_GIT_COUNT_DIR" ]; then
-    echo "PACCA_TEST_GIT_FAIL_TIMES needs PACCA_TEST_GIT_COUNT_DIR to be a directory" >&2
+  if [ ! -d "$PACCA_TEST_GIT_COUNTS" ]; then
+    echo "PACCA_TEST_GIT_FAIL_TIMES needs PACCA_TEST_GIT_COUNTS to be a directory" >&2
     exit 2
   fi
 
   i=1
   while [ "$i" -le "$PACCA_TEST_GIT_FAIL_TIMES" ]; do
-    mkdir "$PACCA_TEST_GIT_COUNT_DIR/$i" 2>/dev/null && return 0
+    mkdir "$PACCA_TEST_GIT_COUNTS/$i" 2>/dev/null && return 0
     i=$((i + 1))
   done
 

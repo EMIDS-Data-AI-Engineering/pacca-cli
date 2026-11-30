@@ -1,8 +1,12 @@
-import { realpath } from "node:fs/promises";
+import { mkdir, readdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { PaccaError } from "../domain/problems.ts";
+import type { MakeWorkspaceReason } from "../domain/problems.ts";
 import { REPOS } from "../domain/repos.ts";
-import type { WorkspaceLookup } from "../domain/workspace.ts";
+import { IGNORE_FILE, IGNORED, inTheWay } from "../domain/sync-outcome.ts";
+import type { WorkspaceChoice, WorkspaceLookup } from "../domain/workspace.ts";
+import { hasErrorCode } from "../utils/node-error.ts";
 import { exists, statOf } from "./files.ts";
 
 const holdsWorkspace = async (dir: string) => {
@@ -122,4 +126,67 @@ export const workspaceFlag = async (
   ]);
 
   return found === used ? null : workspace;
+};
+
+const cannotMake = (
+  { dir, from }: WorkspaceChoice,
+  reason: MakeWorkspaceReason,
+  cause?: unknown
+) =>
+  new PaccaError([
+    { cause, dir, from, reason, code: "PACCA_CANNOT_MAKE_WORKSPACE" },
+  ]);
+
+/**
+ * Refuses a directory that is not a workspace yet and holds more than a first
+ * sync that failed leaves behind. It changes nothing.
+ */
+export const refuseNewWorkspace = async (choice: WorkspaceChoice) => {
+  if (choice.state !== "other") {
+    return;
+  }
+
+  const stats = await statOf(choice.dir);
+
+  if (stats?.isDirectory() !== true) {
+    throw cannotMake(choice, { kind: "not-directory" });
+  }
+
+  const entries = await readdir(choice.dir, { withFileTypes: true });
+
+  const blocking = inTheWay(
+    entries.map((entry) => ({
+      isDirectory: entry.isDirectory(),
+      name: entry.name,
+    }))
+  );
+
+  if (blocking.length > 0) {
+    throw cannotMake(choice, { entries: blocking, kind: "occupied" });
+  }
+};
+
+/** Makes the directory of a workspace that does not exist yet. */
+export const makeWorkspaceDir = async (choice: WorkspaceChoice) => {
+  try {
+    await mkdir(choice.dir, { recursive: true });
+  } catch (error) {
+    throw cannotMake(choice, { kind: "failed" }, error);
+  }
+};
+
+/**
+ * Makes `.pacca/checkouts/`, and writes `.ignore` when the workspace has
+ * none. An existing `.ignore` is left as it is.
+ */
+export const fillWorkspace = async (dir: string) => {
+  await mkdir(path.join(dir, ".pacca", "checkouts"), { recursive: true });
+
+  try {
+    await writeFile(path.join(dir, IGNORE_FILE), IGNORED, { flag: "wx" });
+  } catch (error) {
+    if (!hasErrorCode(error, "EEXIST")) {
+      throw error;
+    }
+  }
 };

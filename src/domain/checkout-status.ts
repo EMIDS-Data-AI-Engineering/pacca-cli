@@ -63,3 +63,19 @@ export const parseCheckoutStatus = (output: string) => {
     state: firstEntry === -1 ? "clean" : "dirty",
   } satisfies CheckoutStatus;
 };
+
+const LEFT_RIGHT = /^(?<ahead>\d+)\t(?<behind>\d+)\n?$/u;
+
+/**
+ * The counts `git rev-list --left-right --count HEAD...<ref>` prints: commits
+ * only HEAD has, then commits only `<ref>` has, separated by a tab.
+ */
+export const parseLeftRight = (output: string) => {
+  const groups = LEFT_RIGHT.exec(output)?.groups;
+
+  if (groups?.ahead === undefined || groups.behind === undefined) {
+    throw new Error(`git rev-list gave counts of '${output}'`);
+  }
+
+  return { ahead: Number(groups.ahead), behind: Number(groups.behind) };
+};

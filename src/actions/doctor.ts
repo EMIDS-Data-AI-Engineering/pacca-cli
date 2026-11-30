@@ -1,5 +1,6 @@
 import { openStack } from "../adapters/compose.ts";
 import { OLDEST_COMPOSE, readDocker } from "../adapters/docker.ts";
+import { readGitVersion } from "../adapters/git.ts";
 import { readLinks } from "../adapters/links.ts";
 import { readLock } from "../adapters/lock.ts";
 import type { Runner } from "../adapters/run.ts";
@@ -43,8 +44,6 @@ const explained = (
   } satisfies Check;
 };
 
-const GIT_VERSION = /^git version (?<version>\S+)/u;
-
 const AGAIN = "then run `pacca doctor` again";
 
 const followFix = (check: CheckId) =>
@@ -59,7 +58,10 @@ const skippedFor = (id: CheckId, by: CheckId) =>
   }) satisfies Check;
 
 const gitCheck = async (runner: Runner, cwd: string) => {
-  const found = await runner.find("git");
+  const { found, version } = await readGitVersion(runner, {
+    cwd,
+    variant: "doctor",
+  });
 
   if (found === null) {
     return notOk(
@@ -70,21 +72,14 @@ const gitCheck = async (runner: Runner, cwd: string) => {
     );
   }
 
-  const { code, stdout } = await runner.run("git", ["--version"], {
-    cwd,
-    variant: "doctor",
-  });
-
-  const version = GIT_VERSION.exec(stdout)?.groups?.version;
-
-  return code === 0 && version !== undefined
-    ? ok("git", `git ${version}, at '${found}'`)
-    : notOk(
+  return version === null
+    ? notOk(
         "git",
         "fail",
         `'${found}' is on PATH, but \`git --version\` printed no version`,
         `reinstall git, ${AGAIN}`
-      );
+      )
+    : ok("git", `git ${version}, at '${found}'`);
 };
 
 type Docker = Awaited<ReturnType<typeof readDocker>>;

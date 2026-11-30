@@ -6,8 +6,10 @@ import { link } from "../actions/link.ts";
 import { readLogs, showLogs } from "../actions/logs.ts";
 import { ps } from "../actions/ps.ts";
 import { status } from "../actions/status.ts";
+import { syncRepos } from "../actions/sync.ts";
 import type { Host } from "../adapters/host.ts";
 import { aliveBy, takeLock } from "../adapters/lock.ts";
+import type { Lock } from "../adapters/lock.ts";
 import { watchPipes } from "../adapters/output.ts";
 import { createChildren, createRunner } from "../adapters/run.ts";
 import type { Children, Runner } from "../adapters/run.ts";
@@ -34,7 +36,8 @@ import { readSettings } from "../domain/settings.ts";
 import type { Env, SavedSettings } from "../domain/settings.ts";
 import { renderStatus, renderStatusRows } from "../domain/status-view.ts";
 import type { Styles } from "../domain/styles.ts";
-import { workspaceDir, workspaceProblems } from "../domain/workspace.ts";
+import { renderLeft } from "../domain/sync-view.ts";
+import { workspaceProblems } from "../domain/workspace.ts";
 import type { WorkspaceLookup } from "../domain/workspace.ts";
 import {
   addCommands,
@@ -140,6 +143,10 @@ interface Outcome<Result extends Json> {
   readonly value: Result;
 }
 
+interface HeldLock {
+  lock: Lock | null;
+}
+
 type Finish = <Result extends Json>(
   outcome: Outcome<Result>,
   render: (result: Result, styles: Styles) => string
@@ -147,6 +154,8 @@ type Finish = <Result extends Json>(
 
 type Context = ReturnType<typeof prepare> & {
   readonly beforeStep: () => Promise<void>;
+  readonly show: (line: (styles: Styles) => string) => void;
+  readonly takeLock: () => void;
   readonly config: Awaited<ReturnType<typeof readConfig>>;
   readonly isAlive: (pid: number) => boolean;
   readonly json: boolean;
@@ -199,6 +208,16 @@ const ACTIONS: Actions = {
   ps: async (context, finish) => {
     finish({ ...(await ps(context)), resultOnFailure: "leave-out" }, renderPs);
   },
+  sync: async (context, finish) => {
+    const outcome = await syncRepos(
+      context,
+      context.json ? renderNothing : context.show
+    );
+
+    finish({ ...outcome, resultOnFailure: "keep" }, (result) =>
+      renderLeft(result.left)
+    );
+  },
   status: async (context, finish) => {
     const outcome = await status(context);
 
@@ -225,7 +244,7 @@ const dispatch = async <Name extends CommandName>(
 
 const execute =
   (
-    host: Pick<Host, "cwd" | "env" | "kill" | "pid" | "stderr">,
+    host: Pick<Host, "cwd" | "env" | "kill" | "pid" | "stderr" | "stdout">,
     {
       children,
       finish,
@@ -265,25 +284,37 @@ const execute =
       }
     };
 
-    const lock =
+    const held: HeldLock = { lock: null };
+
+    const holdLock = () => {
+      const dir = prepared.workspace.chosen?.dir;
+
+      if (held.lock !== null || dir === undefined) {
+        return;
+      }
+
+      const lock = takeLock({
+        isAlive,
+        pid: host.pid,
+        variant: invocation.variant,
+        workspace: dir,
+      });
+
+      held.lock = lock;
+      stopper.hold(lock);
+
+      const { cleared } = lock;
+
+      if (cleared !== null) {
+        say((styles) => noteLine(clearedText(cleared), styles));
+      }
+    };
+
+    if (
       NEEDS[invocation.variant].lock === "takes" &&
       prepared.workspace.chosen?.state === "workspace"
-        ? takeLock({
-            isAlive,
-            pid: host.pid,
-            variant: invocation.variant,
-            workspace: workspaceDir(prepared.workspace),
-          })
-        : null;
-
-    if (lock !== null) {
-      stopper.hold(lock);
-    }
-
-    const cleared = lock?.cleared ?? null;
-
-    if (cleared !== null) {
-      say((styles) => noteLine(clearedText(cleared), styles));
+    ) {
+      holdLock();
     }
 
     try {
@@ -297,13 +328,17 @@ const execute =
           say,
           toStdout,
           beforeStep: children.beforeStep,
+          show: (line) => {
+            toStdout(line(streamStyles(host.env, host.stdout)));
+          },
+          takeLock: holdLock,
           json: invocation.globals.json,
           pid: host.pid,
         },
         finish
       );
     } finally {
-      lock?.release();
+      held.lock?.release();
     }
   };
 

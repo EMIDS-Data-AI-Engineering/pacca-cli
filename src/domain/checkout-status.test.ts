@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseCheckoutStatus } from "./checkout-status.ts";
+import { parseCheckoutStatus, parseLeftRight } from "./checkout-status.ts";
 
 const SHA = "0eb1928d3b52ea84ecdcafb3b0ec0b4b22822dd3";
 
@@ -97,6 +97,29 @@ describe(parseCheckoutStatus, () => {
       expect(() =>
         parseCheckoutStatus(outputOf(...TRACKING, `# branch.ab ${value}`))
       ).toThrow(`git status gave a 'branch.ab' header of '${value}'`);
+    }
+  );
+});
+
+describe(parseLeftRight, () => {
+  it.each([
+    { name: "level", output: "0\t0\n", expected: { ahead: 0, behind: 0 } },
+    { name: "ahead", output: "3\t0\n", expected: { ahead: 3, behind: 0 } },
+    {
+      name: "both, with no newline",
+      output: "1\t12",
+      expected: { ahead: 1, behind: 12 },
+    },
+  ])("reads counts that are $name", ({ expected, output }) => {
+    expect(parseLeftRight(output)).toStrictEqual(expected);
+  });
+
+  it.each(["", "1 2\n", "1\t\n", "1\t2\n\n", "-1\t2\n"])(
+    "refuses counts of %j",
+    (output) => {
+      expect(() => parseLeftRight(output)).toThrow(
+        `git rev-list gave counts of '${output}'`
+      );
     }
   );
 });

@@ -18,13 +18,13 @@ Example:
 
 ## PACCA_CANNOT_MAKE_WORKSPACE
 
-- Why: '/home/you/notes', from -C, is not a workspace, and pacca makes one only in a directory that is missing or empty, but it holds 'todo.txt'
+- Why: '/home/you/notes', from -C, is not a workspace, and pacca makes one only in a directory that is missing, empty, or left by a sync that failed, but it holds 'todo.txt'
 - Fix: give -C a directory that is missing, empty, or a workspace, or move those entries aside
 
 Example:
 
 ```text
-[PACCA_CANNOT_MAKE_WORKSPACE] '/home/you/notes', from -C, is not a workspace, and pacca makes one only in a directory that is missing or empty, but it holds 'todo.txt'
+[PACCA_CANNOT_MAKE_WORKSPACE] '/home/you/notes', from -C, is not a workspace, and pacca makes one only in a directory that is missing, empty, or left by a sync that failed, but it holds 'todo.txt'
 ╰▶ fix: give -C a directory that is missing, empty, or a workspace, or move those entries aside
 ```
 

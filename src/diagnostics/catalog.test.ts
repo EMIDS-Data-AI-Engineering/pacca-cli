@@ -230,7 +230,7 @@ describe("the codes sync adds", () => {
     },
     {
       fix: "give -C a directory that is missing, empty, or a workspace, or move those entries aside",
-      message: `'${notes}', from -C, is not a workspace, and pacca makes one only in a directory that is missing or empty, but it holds 'a', 'b', 'c', 'd', 'e', and 2 more`,
+      message: `'${notes}', from -C, is not a workspace, and pacca makes one only in a directory that is missing, empty, or left by a sync that failed, but it holds 'a', 'b', 'c', 'd', 'e', and 2 more`,
       problem: {
         ...ENTRIES.PACCA_CANNOT_MAKE_WORKSPACE.example,
         reason: {

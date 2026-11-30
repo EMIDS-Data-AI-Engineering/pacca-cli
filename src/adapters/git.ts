@@ -1,34 +1,133 @@
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Branch } from "../domain/branch.ts";
-import { parseCheckoutStatus } from "../domain/checkout-status.ts";
+import {
+  parseCheckoutStatus,
+  parseLeftRight,
+} from "../domain/checkout-status.ts";
 import type { Variant } from "../domain/commands.ts";
+import { cannotRetry } from "../domain/git-words.ts";
 import { PaccaError } from "../domain/problems.ts";
 import type { Problem } from "../domain/problems.ts";
 import type { RepoName } from "../domain/repos.ts";
+import { RETRY_DELAYS_MS } from "../domain/sync-outcome.ts";
 import { parseWorktreeList } from "../domain/worktree-list.ts";
+import { retry } from "../utils/retry.ts";
 import { exists } from "./files.ts";
 import type { CallEnv, Runner } from "./run.ts";
 
-export const createGit = (
+const GIT_VERSION = /^git version (?<version>\S+)/u;
+
+/**
+ * Where git is on PATH, and the version `git --version` reports, or null for
+ * a version it did not report.
+ */
+export const readGitVersion = async (
   runner: Runner,
   { cwd, variant }: { readonly cwd: string; readonly variant: Variant }
 ) => {
+  const found = await runner.find("git");
+
+  if (found === null) {
+    return { found, version: null };
+  }
+
+  const { code, stdout } = await runner.run("git", ["--version"], {
+    cwd,
+    variant,
+  });
+
+  const version = GIT_VERSION.exec(stdout)?.groups?.version;
+
+  return {
+    found,
+    version: code === 0 && version !== undefined ? version : null,
+  };
+};
+
+export interface Retrying {
+  readonly args: readonly string[];
+  readonly delayMs: number;
+  readonly repo: RepoName;
+  readonly tail: readonly string[];
+}
+
+export const createGit = (
+  runner: Runner,
+  {
+    cwd,
+    onRetry,
+    variant,
+  }: {
+    readonly cwd: string;
+    readonly onRetry?: (retrying: Retrying) => void;
+    readonly variant: Variant;
+  }
+) => {
+  const call = async (
+    dir: string,
+    args: readonly string[],
+    env: CallEnv = {}
+  ) =>
+    await runner.run("git", ["-C", dir, ...args], {
+      cwd,
+      variant,
+      env: { ...env, GIT_CEILING_DIRECTORIES: path.dirname(dir) },
+    });
+
+  const network = async (
+    repo: RepoName,
+    dir: string,
+    args: readonly string[],
+    answers: readonly number[] = [0]
+  ) => {
+    const tried = await retry(
+      async () => {
+        const ran = await call(dir, args);
+
+        return ran.code !== null && answers.includes(ran.code)
+          ? ({ ok: true, value: ran.code } as const)
+          : ({ failure: ran, ok: false } as const);
+      },
+      {
+        sleep,
+        delaysMs: RETRY_DELAYS_MS,
+        onRetry: ({ tail }, delayMs) => {
+          onRetry?.({ args, delayMs, repo, tail });
+        },
+        shouldRetry: ({ tail }) => !cannotRetry(tail),
+      }
+    );
+
+    if (!tried.ok) {
+      const { code, signal, tail } = tried.failure;
+
+      throw new PaccaError([
+        {
+          args,
+          dir,
+          repo,
+          signal,
+          tail,
+          variant,
+          code: "PACCA_GIT_NETWORK_FAILED",
+          exit: code,
+          tries: tried.tries,
+        },
+      ]);
+    }
+
+    return tried.value;
+  };
+
   const git = async (
     repo: RepoName,
     dir: string,
     args: readonly string[],
     env: CallEnv = {}
   ) => {
-    const { code, signal, stdout, tail } = await runner.run(
-      "git",
-      ["-C", dir, ...args],
-      {
-        cwd,
-        variant,
-        env: { ...env, GIT_CEILING_DIRECTORIES: path.dirname(dir) },
-      }
-    );
+    const { code, signal, stdout, tail } = await call(dir, args, env);
 
     if (code !== 0) {
       throw new PaccaError([
@@ -78,6 +177,54 @@ export const createGit = (
               `origin/${branch}`,
             ]
       );
+    },
+    clone: async (repo: RepoName, url: string, at: string) => {
+      await network(repo, path.dirname(at), ["clone", "-q", "--", url, at]);
+    },
+    fastForward: async (repo: RepoName, dir: string, branch: Branch) => {
+      await git(repo, dir, ["merge", "-q", "--ff-only", `origin/${branch}`]);
+    },
+    countsAgainstOrigin: async (repo: RepoName, dir: string, branch: Branch) =>
+      parseLeftRight(
+        await git(repo, dir, [
+          "rev-list",
+          "--left-right",
+          "--count",
+          `HEAD...refs/remotes/origin/${branch}`,
+          "--",
+        ])
+      ),
+    fetch: async (repo: RepoName, dir: string) => {
+      await network(repo, dir, ["fetch", "-q", "--prune", "origin"]);
+    },
+    onOrigin: async (repo: RepoName, dir: string, branch: Branch) => {
+      const code = await network(
+        repo,
+        dir,
+        [
+          "ls-remote",
+          "--exit-code",
+          "--heads",
+          "origin",
+          `refs/heads/${branch}`,
+        ],
+        [0, 2]
+      );
+
+      return code === 0;
+    },
+    switchTo: async (repo: RepoName, dir: string, branch: Branch) => {
+      await git(repo, dir, ["switch", "-q", branch]);
+    },
+    switchTracking: async (repo: RepoName, dir: string, branch: Branch) => {
+      await git(repo, dir, [
+        "switch",
+        "-q",
+        "-c",
+        branch,
+        "--track",
+        `origin/${branch}`,
+      ]);
     },
     checkoutOf: async (repo: RepoName, dir: string) => {
       const { commit, ...status } = parseCheckoutStatus(
@@ -141,7 +288,10 @@ export const showGitTails = (
   problems: readonly Problem[]
 ) => {
   for (const problem of problems) {
-    if (problem.code === "PACCA_GIT_FAILED") {
+    if (
+      problem.code === "PACCA_GIT_FAILED" ||
+      problem.code === "PACCA_GIT_NETWORK_FAILED"
+    ) {
       runner.showTail(problem.tail);
     }
   }
