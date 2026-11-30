@@ -228,7 +228,60 @@ export const createRunner = ({
     };
   };
 
+  const launch = async <Result>(
+    program: Program,
+    { cwd, variant }: { readonly cwd: string; readonly variant: Variant },
+    begin: (file: string) => Promise<Result>
+  ) => {
+    await children.beforeStep();
+
+    const file = await findOnPath(program, env.PATH);
+
+    if (file === null) {
+      throw new PaccaError([
+        { code: "PACCA_TOOL_MISSING", tool: program, variant },
+      ]);
+    }
+
+    try {
+      return await begin(file);
+    } catch (error) {
+      if (children.isStopped()) {
+        await haltForever();
+      }
+
+      throw new Error(`could not start ${program} in '${cwd}'`, {
+        cause: error,
+      });
+    }
+  };
+
   return {
+    attach: async (
+      program: Program,
+      args: readonly string[],
+      {
+        cwd,
+        variant,
+        env: extra = {},
+      }: {
+        readonly cwd: string;
+        readonly variant: Variant;
+        readonly env?: CallEnv;
+      }
+    ) =>
+      await launch(program, { cwd, variant }, async (file) => {
+        const child = spawn(file, args, {
+          cwd,
+          env: { ...passed, ...extra },
+          argv0: program,
+          stdio: "inherit",
+        });
+
+        await children.track(child, true);
+
+        return childStatus(child);
+      }),
     find: async (program: Program) => await findOnPath(program, env.PATH),
     run: async (
       program: Program,
@@ -248,35 +301,19 @@ export const createRunner = ({
         readonly ownsTerminal?: boolean;
         readonly stderr?: StderrMode;
       }
-    ) => {
-      await children.beforeStep();
-
-      const file = await findOnPath(program, env.PATH);
-
-      if (file === null) {
-        throw new PaccaError([
-          { code: "PACCA_TOOL_MISSING", tool: program, variant },
-        ]);
-      }
-
-      try {
-        return await start(file, program, args, {
-          cwd,
-          extra,
-          forward,
-          mode,
-          ownsTerminal,
-        });
-      } catch (error) {
-        if (children.isStopped()) {
-          await haltForever();
-        }
-
-        throw new Error(`could not start ${program} in '${cwd}'`, {
-          cause: error,
-        });
-      }
-    },
+    ) =>
+      await launch(
+        program,
+        { cwd, variant },
+        async (file) =>
+          await start(file, program, args, {
+            cwd,
+            extra,
+            forward,
+            mode,
+            ownsTerminal,
+          })
+      ),
     showTail: (tail: readonly string[]) => {
       if (quiet) {
         stderr.write(tail.map((line) => `${line}\n`).join(""));

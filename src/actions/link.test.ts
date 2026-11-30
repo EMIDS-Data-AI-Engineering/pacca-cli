@@ -54,6 +54,8 @@ const gitOfBareLayoutOnLocal = (repoDir: string, local: string) => {
   ]);
 
   const runner: Runner = {
+    attach: async () =>
+      await Promise.reject(new Error("link attaches nothing")),
     find: async () => await Promise.resolve(null),
     run: async (_program, args) => {
       const stdout = answers.get(args.slice(2).join(" "));
