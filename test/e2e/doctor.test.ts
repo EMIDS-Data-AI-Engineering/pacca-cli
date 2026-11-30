@@ -24,6 +24,7 @@ const ORDER = [
   "git",
   "docker",
   "session-key-tools",
+  "install-tools",
   "settings",
   "config",
   "workspace",
@@ -87,6 +88,11 @@ const healthy = (sandbox: Sandbox, bin: string) =>
       `docker at ${at(bin, "docker")}, server 29.9.3, compose plugin 5.7.1`
     ),
     git: check("git", "ok", `git ${GIT_VERSION}, at ${at(bin, "git")}`),
+    "install-tools": check(
+      "install-tools",
+      "ok",
+      `node at ${at(bin, "node")}, npm at ${at(bin, "npm")}, pnpm at ${at(bin, "pnpm")}, and uv at ${at(bin, "uv")}`
+    ),
     lock: check(
       "lock",
       "ok",
@@ -183,6 +189,7 @@ const namedLock = (sandbox: Sandbox) =>
 const CLEARS_NEXT = "the next pacca run that takes it clears it";
 
 const NO_WORKSPACE_SKIPS = [
+  skippedBy("install-tools", "workspace"),
   skippedBy("lock", "workspace"),
   blockedBy("workspace"),
 ] as const;
@@ -882,6 +889,114 @@ describe("pacca doctor", () => {
         )
       )
     );
+  });
+
+  it("passes the install-tools check without uv when no checkout's files need it", () => {
+    const sandbox = makeStack();
+    const { bin, run } = doctorIn(sandbox, { without: ["uv"] });
+
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "install-tools",
+          "ok",
+          `node at ${at(bin, "node")}, npm at ${at(bin, "npm")}, and pnpm at ${at(bin, "pnpm")}; uv is not on PATH, but no checkout needs it`
+        )
+      ),
+    });
+  });
+
+  it("warns without uv, naming each repository whose files need it, and still exits 0", () => {
+    const sandbox = makeStack();
+
+    writeFileSync(
+      path.join(sandbox.cwd, "pacca-cortex-api", "dev", "requirements.txt"),
+      "fastapi\n"
+    );
+    writeFileSync(
+      path.join(sandbox.cwd, "pacca-connector-code", "dev", "pyproject.toml"),
+      "[project]\nname = 'connector'\n"
+    );
+
+    const { bin, run } = doctorIn(sandbox, { without: ["uv"] });
+
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "install-tools",
+          "warn",
+          `node at ${at(bin, "node")}, npm at ${at(bin, "npm")}, and pnpm at ${at(bin, "pnpm")}; uv is not on PATH, and pacca-cortex-api and pacca-connector-code need it`,
+          `install uv, ${AGAIN}`
+        )
+      ),
+    });
+  });
+
+  it.each([
+    {
+      name: "warns when a UI's image runs another Node major than the node on PATH",
+      status: "warn",
+      summary:
+        "; pacca-cortex-ui's image runs Node 22, but the node on PATH is Node 26",
+      version: "v26.13.1",
+    },
+    {
+      name: "passes when the majors match",
+      status: "ok",
+      summary: "",
+      version: "v22.12.0",
+    },
+  ] as const)("$name", ({ status, summary, version }) => {
+    const sandbox = makeStack();
+    const ui = path.join(sandbox.cwd, "pacca-cortex-ui", "dev");
+
+    writeFileSync(path.join(ui, "package.json"), "{}\n");
+    writeFileSync(path.join(ui, "package-lock.json"), "{}\n");
+    writeFileSync(path.join(ui, "Dockerfile"), "FROM node:22-alpine\n");
+
+    const { bin, run } = doctorIn(sandbox, {
+      env: { PACCA_TEST_NODE_VERSION: version },
+    });
+
+    const found = `node at ${at(bin, "node")}, npm at ${at(bin, "npm")}, pnpm at ${at(bin, "pnpm")}, and uv at ${at(bin, "uv")}`;
+
+    expect(run.stdout).toBe(
+      report(
+        sandbox,
+        bin,
+        check(
+          "install-tools",
+          status,
+          `${found}${summary}`,
+          status === "ok"
+            ? null
+            : `run \`pacca install pacca-cortex-ui\` with Node 22 first on PATH, ${AGAIN}`
+        )
+      )
+    );
+  });
+
+  it("compares no Node major for a repository with no Node packages, though its Dockerfile has a Node stage", () => {
+    const sandbox = makeStack();
+    const api = path.join(sandbox.cwd, "pacca-cortex-api", "dev");
+
+    writeFileSync(path.join(api, "requirements.txt"), "fastapi\n");
+    writeFileSync(
+      path.join(api, "Dockerfile"),
+      "FROM node:22 AS assets\nRUN true\nFROM python:3.12-slim\n"
+    );
+
+    const { bin, run } = doctorIn(sandbox);
+
+    expect(run.stdout).toBe(report(sandbox, bin));
   });
 
   it.each([

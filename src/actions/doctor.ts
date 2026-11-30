@@ -1,8 +1,10 @@
 import { openStack } from "../adapters/compose.ts";
 import { OLDEST_COMPOSE, readDocker } from "../adapters/docker.ts";
 import { readGitVersion } from "../adapters/git.ts";
+import { readCheckoutTexts } from "../adapters/install-files.ts";
 import { readLinks } from "../adapters/links.ts";
 import { readLock } from "../adapters/lock.ts";
+import { readNodeMajor } from "../adapters/node.ts";
 import type { Runner } from "../adapters/run.ts";
 import { explain } from "../diagnostics/catalog.ts";
 import type { Tolerable } from "../domain/commands.ts";
@@ -11,13 +13,18 @@ import { serviceStates } from "../domain/health.ts";
 import { STALE_AFTER_MS } from "../domain/lock.ts";
 import { PaccaError } from "../domain/problems.ts";
 import type { Problem, Problems } from "../domain/problems.ts";
+import { imageNodeMajor, recipesOf } from "../domain/recipes.ts";
+import type { Recipe } from "../domain/recipes.ts";
+import type { RepoName } from "../domain/repos.ts";
 import type { Check, CheckId, DoctorResult } from "../domain/results.ts";
 import { sessionKeyNeed } from "../domain/session-key.ts";
+import { LOCAL_READS } from "../domain/settings.ts";
 import { verdictOf } from "../domain/stack-up.ts";
 import { DAEMON_DOWN, START_DAEMON, TOOLS } from "../domain/tools.ts";
 import type { Program } from "../domain/tools.ts";
 import { WORKSPACE_SOURCE } from "../domain/workspace.ts";
 import type { WorkspaceLookup } from "../domain/workspace.ts";
+import { mapInPool } from "../utils/pool.ts";
 
 const ok = (id: CheckId, text: string) =>
   ({ id, status: "ok", summary: text, fix: null }) satisfies Check;
@@ -201,10 +208,23 @@ const SESSION_KEY_TOOLS = [
   "python3",
 ] as const satisfies readonly Program[];
 
-interface FoundTool {
+interface FoundTool<Name extends Program = Program> {
   readonly found: string | null;
-  readonly name: Program;
+  readonly name: Name;
 }
+
+const findTools = async <Name extends Program>(
+  runner: Runner,
+  names: readonly Name[]
+) =>
+  await Promise.all(
+    names.map(
+      async (name) => ({ name, found: await runner.find(name) }) as const
+    )
+  );
+
+const theyOrIt = (items: readonly string[]) =>
+  items.length === 1 ? "it" : "them";
 
 const keyToolsCheck = (tools: readonly FoundTool[], stack: StackRead) => {
   const id = "session-key-tools";
@@ -222,8 +242,8 @@ const keyToolsCheck = (tools: readonly FoundTool[], stack: StackRead) => {
 
   const absent = `${are(missing)} not on PATH`;
 
-  const [them, theyAre] =
-    missing.length === 1 ? ["it", "it is"] : ["them", "they are"];
+  const them = theyOrIt(missing);
+  const theyAre = missing.length === 1 ? "it is" : "they are";
 
   if (stack.kind !== "read") {
     return {
@@ -258,6 +278,119 @@ const keyToolsCheck = (tools: readonly FoundTool[], stack: StackRead) => {
     `${absent}; ${are(files)} missing, so \`up\` will run the session key script, which needs ${them}`,
     `install ${listOf(missing.map((name) => TOOLS[name].product))}, ${AGAIN}`
   );
+};
+
+const INSTALL_TOOLS = [
+  "node",
+  "npm",
+  "pnpm",
+  "uv",
+] as const satisfies readonly Program[];
+
+type InstallToolName = (typeof INSTALL_TOOLS)[number];
+
+interface CheckoutNeeds {
+  readonly image: number | null;
+  readonly needs: readonly InstallToolName[];
+  readonly repo: RepoName;
+}
+
+const needsOf = (recipes: readonly Recipe[]) => [
+  ...new Set(
+    recipes.flatMap<InstallToolName>((recipe) =>
+      recipe.kind === "node" ? ["node", recipe.tool] : [recipe.tool]
+    )
+  ),
+];
+
+const readNeeds = async (workspace: string) => {
+  const links = await readLinks(workspace);
+
+  const linked = links.flatMap(({ checkout, repo }) =>
+    checkout === null ? [] : [{ checkout, repo }]
+  );
+
+  return await mapInPool(linked, LOCAL_READS, async ({ checkout, repo }) => {
+    const texts = await readCheckoutTexts(checkout);
+    const needs = needsOf(recipesOf(checkout, texts).recipes);
+
+    return {
+      needs,
+      repo,
+      image: needs.includes("node") ? imageNodeMajor(texts) : null,
+    } satisfies CheckoutNeeds;
+  });
+};
+
+const installToolsCheck = (
+  tools: readonly FoundTool<InstallToolName>[],
+  checkouts: readonly CheckoutNeeds[] | null,
+  host: number | null
+) => {
+  const id = "install-tools";
+
+  if (checkouts === null) {
+    return skippedFor(id, "workspace");
+  }
+
+  const needing = (name: InstallToolName) =>
+    checkouts.flatMap(({ needs, repo }) =>
+      needs.includes(name) ? [repo] : []
+    );
+
+  const found = tools.flatMap(({ found: at, name }) =>
+    at === null ? [] : [`${name} at '${at}'`]
+  );
+
+  const missing = tools.flatMap(({ found: at, name }) =>
+    at === null ? [{ name, repos: needing(name) }] : []
+  );
+
+  const needed = missing.filter(({ repos }) => repos.length > 0);
+
+  const spare = missing.flatMap(({ name, repos }) =>
+    repos.length === 0 ? [name] : []
+  );
+
+  const mismatched =
+    host === null
+      ? []
+      : checkouts.flatMap(({ image, repo }) =>
+          image !== null && image !== host ? [{ image, repo }] : []
+        );
+
+  const summary = [
+    ...(found.length === 0 ? [] : [listOf(found)]),
+    ...needed.map(
+      ({ name, repos }) =>
+        `${TOOLS[name].missing}, and ${listOf(repos)} ${repos.length === 1 ? "needs" : "need"} it`
+    ),
+    ...(spare.length === 0
+      ? []
+      : [
+          `${are(spare)} not on PATH, but no checkout needs ${theyOrIt(spare)}`,
+        ]),
+    ...mismatched.map(
+      ({ image, repo }) =>
+        `${repo}'s image runs Node ${image}, but the node on PATH is Node ${host}`
+    ),
+  ].join("; ");
+
+  if (needed.length === 0 && mismatched.length === 0) {
+    return ok(id, summary);
+  }
+
+  const fixes = [
+    ...(needed.length === 0
+      ? []
+      : [`install ${listOf(needed.map(({ name }) => TOOLS[name].product))}`]),
+    ...mismatched.map(
+      ({ image, repo }) =>
+        `run \`pacca install ${repo}\` with Node ${image} first on PATH`
+    ),
+  ];
+
+  return notOk(id, "warn", summary, `${fixes.join("; ")}, ${AGAIN}`);
 };
 
 const isNoCheckout = ([first, ...rest]: Problems) =>
@@ -442,19 +575,26 @@ export const doctor = async ({
     await readDocker(runner, { cwd: workspace.cwd, variant: "doctor" })
   );
 
-  const tools = await Promise.all(
-    SESSION_KEY_TOOLS.map(async (name) => ({
-      name,
-      found: await runner.find(name),
-    }))
-  );
+  const keyTools = await findTools(runner, SESSION_KEY_TOOLS);
+  const installTools = await findTools(runner, INSTALL_TOOLS);
+
+  const checkouts =
+    workspace.chosen?.state === "workspace"
+      ? await readNeeds(workspace.chosen.dir)
+      : null;
+
+  const node = await readNodeMajor(runner, {
+    cwd: workspace.cwd,
+    variant: "doctor",
+  });
 
   const stack = await readStack({ docker, runner, settings, workspace });
 
   const checks = [
     git,
     docker,
-    keyToolsCheck(tools, stack),
+    keyToolsCheck(keyTools, stack),
+    installToolsCheck(installTools, checkouts, node.major),
     settingsCheck(tolerated, config.exists),
     configCheck(config),
     await workspaceCheck(workspace),

@@ -9,6 +9,7 @@ export type CheckId =
   | "config"
   | "docker"
   | "git"
+  | "install-tools"
   | "lock"
   | "session-key-tools"
   | "settings"
