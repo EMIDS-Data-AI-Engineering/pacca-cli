@@ -10,12 +10,13 @@ const reading = (...paths: readonly string[]) =>
   ({
     services: [
       {
+        command: null,
         context: null,
         envFiles: paths.map((path) => ({ path, required: false })),
         name: "backend",
         ports: [],
       },
-      { context: null, envFiles: [], name: "mail", ports: [] },
+      { command: null, context: null, envFiles: [], name: "mail", ports: [] },
     ],
   }) satisfies Stack;
 

@@ -6,6 +6,7 @@ import type { Checkouts, Stack } from "./stack.ts";
 const service = (name: string, context: string | null = null) => ({
   context,
   name,
+  command: null,
   envFiles: [],
   ports: [],
 });

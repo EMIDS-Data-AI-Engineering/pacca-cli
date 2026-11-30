@@ -24,6 +24,7 @@ const usablePort = ({
 const ServiceSchema = z
   .object({
     build: z.object({ context: z.string() }).optional(),
+    command: z.array(z.string()).nullable().optional(),
     env_file: z
       .array(z.object({ path: z.string(), required: z.boolean() }))
       .optional(),
@@ -36,11 +37,14 @@ const ServiceSchema = z
       )
       .optional(),
   })
-  .transform(({ build, env_file: envFiles = [], ports = [] }) => ({
-    envFiles,
-    context: build?.context ?? null,
-    ports: ports.flatMap(usablePort),
-  }));
+  .transform(
+    ({ build, command = null, env_file: envFiles = [], ports = [] }) => ({
+      command,
+      envFiles,
+      context: build?.context ?? null,
+      ports: ports.flatMap(usablePort),
+    })
+  );
 
 const StackSchema = z
   .object({ services: z.record(z.string(), ServiceSchema) })

@@ -35,7 +35,7 @@ const CONFIG = {
       image: "maildev/maildev",
       ports: [port("1080"), port("1025")],
     },
-    redis: { image: "redis:7-alpine" },
+    redis: { command: null, image: "redis:7-alpine" },
   },
   volumes: {},
 };
@@ -49,12 +49,13 @@ const portsOf = (ports: readonly Json[]) => {
 };
 
 describe(parseStack, () => {
-  it("reads each service in the config's order: its build context, the ports it publishes, and its env files", () => {
+  it("reads each service in the config's order: its build context, its command, the ports it publishes, and its env files", () => {
     expect(parsedFrom(CONFIG)).toStrictEqual({
       ok: true,
       stack: {
         services: [
           {
+            command: ["uvicorn", "main:app", "--reload"],
             context: "/work/pacca-cortex-api/dev",
             envFiles: [
               { path: "/work/plane/.env.session-signing", required: false },
@@ -62,8 +63,20 @@ describe(parseStack, () => {
             name: "backend",
             ports: [8080],
           },
-          { context: null, envFiles: [], name: "mail", ports: [1080, 1025] },
-          { context: null, envFiles: [], name: "redis", ports: [] },
+          {
+            command: null,
+            context: null,
+            envFiles: [],
+            name: "mail",
+            ports: [1080, 1025],
+          },
+          {
+            command: null,
+            context: null,
+            envFiles: [],
+            name: "redis",
+            ports: [],
+          },
         ],
       },
     });
@@ -106,6 +119,10 @@ describe(parseStack, () => {
     {
       config: { services: { backend: { env_file: ["/work/.env"] } } },
       path: "services.backend.env_file.0",
+    },
+    {
+      config: { services: { backend: { command: "uvicorn main:app" } } },
+      path: "services.backend.command",
     },
   ])(
     "names the path of the first field not in the form it reads, $path, and never its value",
