@@ -393,6 +393,7 @@ export interface ProblemFields {
     readonly reason: ServiceReason;
     readonly services: readonly string[];
   };
+  readonly PACCA_UNSUPPORTED_PLATFORM: { readonly platform: "win32" };
   readonly PACCA_USAGE: {
     readonly command: string | null;
     readonly detail: string;
@@ -448,6 +449,7 @@ export const EXIT_STATUS_BY_CODE = {
   PACCA_UNKNOWN_COMMAND: 2,
   PACCA_UNKNOWN_REPO: 2,
   PACCA_UNKNOWN_SERVICE: 2,
+  PACCA_UNSUPPORTED_PLATFORM: 1,
   PACCA_USAGE: 2,
 } as const satisfies Record<ProblemCode, ExitStatus>;
 

@@ -1018,6 +1018,11 @@ export const ENTRIES: Entries = {
         ? `unknown service '${name}'`
         : serviceWhy(reason),
   },
+  PACCA_UNSUPPORTED_PLATFORM: {
+    example: { code: "PACCA_UNSUPPORTED_PLATFORM", platform: "win32" },
+    fix: () => "run pacca inside WSL 2",
+    why: () => "pacca runs on macOS and Linux, not on Windows itself",
+  },
   PACCA_USAGE: {
     example: {
       code: "PACCA_USAGE",

@@ -324,6 +324,7 @@ const execute =
       | "env"
       | "kill"
       | "pid"
+      | "platform"
       | "setExitStatus"
       | "stderr"
       | "stdout"
@@ -343,6 +344,12 @@ const execute =
     }
   ) =>
   async (invocation: Invocation) => {
+    if (host.platform === "win32") {
+      throw new PaccaError([
+        { code: "PACCA_UNSUPPORTED_PLATFORM", platform: host.platform },
+      ]);
+    }
+
     const config = await readConfig(host.env);
 
     const workspace = await chooseWorkspace({
@@ -445,6 +452,7 @@ export const runCli = async (
     | "kill"
     | "onStopSignal"
     | "pid"
+    | "platform"
     | "setExitStatus"
     | "stderr"
     | "stdout"

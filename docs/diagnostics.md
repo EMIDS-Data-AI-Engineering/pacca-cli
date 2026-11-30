@@ -484,6 +484,18 @@ Example:
 ╰▶ fix: name one of the compose file's services: backend, frontend, mail, and postgres
 ```
 
+## PACCA_UNSUPPORTED_PLATFORM
+
+- Why: pacca runs on macOS and Linux, not on Windows itself
+- Fix: run pacca inside WSL 2
+
+Example:
+
+```text
+[PACCA_UNSUPPORTED_PLATFORM] pacca runs on macOS and Linux, not on Windows itself
+╰▶ fix: run pacca inside WSL 2
+```
+
 ## PACCA_USAGE
 
 - Why: unknown option '--colour'
