@@ -9,6 +9,7 @@ import { link } from "../actions/link.ts";
 import { readLogs, showLogs } from "../actions/logs.ts";
 import { migrate } from "../actions/migrate.ts";
 import { ps } from "../actions/ps.ts";
+import { removeSetup, setup } from "../actions/setup.ts";
 import { status } from "../actions/status.ts";
 import { syncRepos } from "../actions/sync.ts";
 import { up } from "../actions/up.ts";
@@ -41,7 +42,9 @@ import { renderPs } from "../domain/ps-view.ts";
 import { parseRepoNames } from "../domain/repos.ts";
 import { readSettings } from "../domain/settings.ts";
 import type { Env, SavedSettings } from "../domain/settings.ts";
+import { renderSetup, renderSetupRemove } from "../domain/setup-view.ts";
 import { renderStatus, renderStatusRows } from "../domain/status-view.ts";
+import { plainStyles } from "../domain/styles.ts";
 import type { Styles } from "../domain/styles.ts";
 import { renderLeft } from "../domain/sync-view.ts";
 import { renderUp, renderUpFailed } from "../domain/up-view.ts";
@@ -165,6 +168,9 @@ type Context = ReturnType<typeof prepare> & {
   readonly show: (line: (styles: Styles) => string) => void;
   readonly takeLock: () => void;
   readonly config: Awaited<ReturnType<typeof readConfig>>;
+  readonly describe: (problem: Problem) => string;
+  readonly entry: string;
+  readonly env: Env;
   readonly hold: Stopper["hold"];
   readonly isAlive: (pid: number) => boolean;
   readonly json: boolean;
@@ -254,6 +260,22 @@ const ACTIONS: Actions = {
   ps: async (context, finish) => {
     finish({ ...(await ps(context)), resultOnFailure: "leave-out" }, renderPs);
   },
+  setup: async (context, finish, request) => {
+    if (request.remove) {
+      finish(
+        { ...(await removeSetup(context)), resultOnFailure: "leave-out" },
+        renderSetupRemove
+      );
+    } else {
+      finish(
+        {
+          ...(await setup({ ...context, given: request.given })),
+          resultOnFailure: "leave-out",
+        },
+        renderSetup
+      );
+    }
+  },
   sync: async (context, finish) => {
     const outcome = await syncRepos(
       context,
@@ -301,14 +323,23 @@ const execute =
   (
     host: Pick<
       Host,
-      "cwd" | "env" | "kill" | "pid" | "setExitStatus" | "stderr" | "stdout"
+      | "cwd"
+      | "entry"
+      | "env"
+      | "kill"
+      | "pid"
+      | "setExitStatus"
+      | "stderr"
+      | "stdout"
     >,
     {
+      catalog,
       children,
       finish,
       stopper,
       toStdout,
     }: {
+      readonly catalog: ReturnType<typeof createCatalog>;
       readonly children: Children;
       readonly finish: Finish;
       readonly stopper: Stopper;
@@ -388,6 +419,9 @@ const execute =
           say,
           toStdout,
           beforeStep: children.beforeStep,
+          describe: (problem) => describeProblem(catalog, problem, plainStyles),
+          entry: host.entry,
+          env: host.env,
           hold: stopper.hold,
           setExitStatus: host.setExitStatus,
           show: (line) => {
@@ -409,6 +443,7 @@ export const runCli = async (
     Host,
     | "args"
     | "cwd"
+    | "entry"
     | "env"
     | "exit"
     | "kill"
@@ -488,7 +523,7 @@ export const runCli = async (
       stderr: host.stderr,
       stdout: host.stdout,
     },
-    execute(host, { children, finish, stopper, toStdout })
+    execute(host, { catalog, children, finish, stopper, toStdout })
   );
 
   try {

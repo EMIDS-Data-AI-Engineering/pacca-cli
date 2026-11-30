@@ -5,6 +5,7 @@ import { runCli } from "./cli/program.ts";
 const host: Host = {
   args: process.argv.slice(2),
   cwd: process.cwd(),
+  entry: import.meta.filename,
   env: { ...process.env },
   exit: (status) => process.exit(status),
   kill: (pid, signal) => {

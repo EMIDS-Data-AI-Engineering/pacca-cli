@@ -28,6 +28,18 @@ Example:
 ╰▶ fix: give -C a directory that is missing, empty, or a workspace, or move those entries aside
 ```
 
+## PACCA_CANNOT_WRITE
+
+- Why: pacca cannot write '/home/you/.local/bin/pacca'
+- Fix: make sure you can write files in '/home/you/.local/bin', then run `pacca setup` again
+
+Example:
+
+```text
+[PACCA_CANNOT_WRITE] pacca cannot write '/home/you/.local/bin/pacca'
+╰▶ fix: make sure you can write files in '/home/you/.local/bin', then run `pacca setup` again
+```
+
 ## PACCA_CLONE_UNUSABLE
 
 - Why: pacca-cortex-api: '/home/you/pacca/pacca-cortex-api' exists but is not a git repository
@@ -208,6 +220,18 @@ Example:
 ╰▶ fix: set PACCA_JOBS to a whole number from 1 to 32, or unset it
 ```
 
+## PACCA_LAUNCHER_NOT_PACCAS
+
+- Why: '/home/you/.local/bin/pacca' is not a launcher `pacca setup` made, so setup leaves it alone and saves nothing
+- Fix: move '/home/you/.local/bin/pacca' aside, then run `pacca setup` again
+
+Example:
+
+```text
+[PACCA_LAUNCHER_NOT_PACCAS] '/home/you/.local/bin/pacca' is not a launcher `pacca setup` made, so setup leaves it alone and saves nothing
+╰▶ fix: move '/home/you/.local/bin/pacca' aside, then run `pacca setup` again
+```
+
 ## PACCA_LINK_BLOCKED
 
 - Why: '/home/you/pacca/.pacca/checkouts/pacca-cortex-api' is not a symlink, so pacca cannot point it at a checkout
@@ -254,6 +278,18 @@ Example:
 ```text
 [PACCA_MIGRATION_FAILED] code: its migration `alembic upgrade head` exited with status 1: sqlalchemy.exc.ProgrammingError: relation "widgets" does not exist
 ╰▶ fix: fix what code's migration printed above, then run `pacca migrate` again
+```
+
+## PACCA_NODE_UNUSABLE
+
+- Why: the node on PATH is version 'v22.12.0', and pacca needs Node 26 or later
+- Fix: install Node 26 or later (https://nodejs.org/en/download) and put it first on PATH, then run the pacca command again
+
+Example:
+
+```text
+[PACCA_NODE_UNUSABLE] the node on PATH is version 'v22.12.0', and pacca needs Node 26 or later
+╰▶ fix: install Node 26 or later (https://nodejs.org/en/download) and put it first on PATH, then run the pacca command again
 ```
 
 ## PACCA_NO_CHECKOUT

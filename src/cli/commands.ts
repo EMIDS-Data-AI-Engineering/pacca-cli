@@ -6,6 +6,7 @@ import {
 import type { Command, OptionValues } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
+import type { SavedKey } from "../actions/setup.ts";
 import { BranchSchema } from "../domain/branch.ts";
 import { COMMAND_NAMES } from "../domain/commands.ts";
 import type { CommandName, Variant } from "../domain/commands.ts";
@@ -190,6 +191,9 @@ interface Payloads {
   readonly install: { readonly remove: boolean };
   readonly link: LinkRequest;
   readonly logs: LogsRequest;
+  readonly setup:
+    | { readonly given: readonly SavedKey[]; readonly remove: false }
+    | { readonly remove: true };
   readonly up: { readonly sync: boolean };
 }
 
@@ -493,7 +497,16 @@ export const addCommands = (
   setup.action(async ({ branch, fallback, remove }) => {
     await invoke(setup, {
       command: "setup",
-      request: null,
+      request:
+        remove === true
+          ? { remove }
+          : {
+              given: [
+                ...(branch === undefined ? [] : (["branch"] as const)),
+                ...(fallback === undefined ? [] : (["fallback"] as const)),
+              ],
+              remove: false,
+            },
       settings: { branch: branch ?? null, fallback: fallback ?? null },
       variant: remove === true ? "setup --remove" : "setup",
     });

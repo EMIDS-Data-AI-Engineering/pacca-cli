@@ -93,7 +93,14 @@ const ARGUMENTS: Readonly<Record<CommandName, readonly string[]>> = {
   up: [],
 };
 
-const WITH_REQUEST = new Set(["compose", "install", "link", "logs", "up"]);
+const WITH_REQUEST = new Set([
+  "compose",
+  "install",
+  "link",
+  "logs",
+  "setup",
+  "up",
+]);
 
 const TAKE_GLOBALS_ANYWHERE = Object.entries(ARGUMENTS)
   .filter(([command]) => command !== "compose")
@@ -414,6 +421,41 @@ describe("the install request", () => {
         variant,
         request: { remove },
       });
+    }
+  );
+});
+
+describe("the setup request", () => {
+  it.each([
+    {
+      args: ["setup"],
+      request: { given: [], remove: false },
+      variant: "setup",
+    },
+    {
+      args: ["setup", "--fallback", "main"],
+      request: { given: ["fallback"], remove: false },
+      variant: "setup",
+    },
+    {
+      args: ["setup", "--fallback", "main", "--branch", "feat"],
+      request: { given: ["branch", "fallback"], remove: false },
+      variant: "setup",
+    },
+    {
+      args: ["setup", "--remove"],
+      request: { remove: true },
+      variant: "setup --remove",
+    },
+  ])(
+    "pacca $args asks for the $variant variant with the flags it was given",
+    async ({ args, request, variant }) => {
+      const [invocation] = await invocationsOf(args);
+
+      expect({
+        request: invocation?.request,
+        variant: invocation?.variant,
+      }).toStrictEqual({ request, variant });
     }
   );
 });

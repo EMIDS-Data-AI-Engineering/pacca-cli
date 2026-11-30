@@ -210,3 +210,17 @@ export type UpResult = Result<{
 }>;
 
 export type DownResult = Result<{ readonly project: string }>;
+
+export type SetupResult = Result<{
+  readonly binOnPath: boolean;
+  readonly branch: Branch | null;
+  readonly configFile: string;
+  readonly fallback: Branch | null;
+  readonly launcher: string;
+  readonly workspace: string;
+}>;
+
+export type SetupRemoveResult = Result<{
+  readonly kept: readonly string[];
+  readonly removed: readonly string[];
+}>;

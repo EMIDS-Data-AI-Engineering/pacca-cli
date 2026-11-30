@@ -6,6 +6,7 @@ import type { PathFault } from "../domain/compose-check.ts";
 import { missingEnvFileText } from "../domain/env-files.ts";
 import { choiceOf, endingOf, listOf, shellCommand } from "../domain/format.ts";
 import { gitWords } from "../domain/git-words.ts";
+import { INSTALL_NODE, NEEDS_NODE } from "../domain/launcher.ts";
 import type {
   BranchMissingReason,
   CheckoutReason,
@@ -454,6 +455,18 @@ export const ENTRIES: Entries = {
     why: ({ dir, from, reason }) =>
       makeWorkspaceWhy(`'${dir}', from ${WORKSPACE_SOURCE[from]},`, reason),
   },
+  PACCA_CANNOT_WRITE: {
+    example: {
+      action: "write",
+      code: "PACCA_CANNOT_WRITE",
+      dir: "/home/you/.local/bin",
+      file: "/home/you/.local/bin/pacca",
+      variant: "setup",
+    },
+    fix: ({ action, dir, variant }) =>
+      `make sure you can ${action === "write" ? "write files in" : "remove files from"} '${dir}', ${again(variant)}`,
+    why: ({ action, file }) => `pacca cannot ${action} '${file}'`,
+  },
   PACCA_CLONE_UNUSABLE: {
     example: {
       code: "PACCA_CLONE_UNUSABLE",
@@ -696,6 +709,17 @@ export const ENTRIES: Entries = {
         : `${given} is not ${EXPECTED[reason.kind]}`;
     },
   },
+  PACCA_LAUNCHER_NOT_PACCAS: {
+    example: {
+      code: "PACCA_LAUNCHER_NOT_PACCAS",
+      launcher: "/home/you/.local/bin/pacca",
+      variant: "setup",
+    },
+    fix: ({ launcher, variant }) =>
+      `move '${launcher}' aside, ${again(variant)}`,
+    why: ({ launcher }) =>
+      `'${launcher}' is not a launcher \`pacca setup\` made, so setup leaves it alone and saves nothing`,
+  },
   PACCA_LINK_BLOCKED: {
     example: {
       code: "PACCA_LINK_BLOCKED",
@@ -746,6 +770,17 @@ export const ENTRIES: Entries = {
       `fix what ${service}'s migration printed above, ${again(variant)}`,
     why: (fields) =>
       `${fields.service}: its migration \`${shellCommand(fields.command)}\` ${endingOf(fields)}${lastWords(fields.tail)}`,
+  },
+  PACCA_NODE_UNUSABLE: {
+    example: {
+      code: "PACCA_NODE_UNUSABLE",
+      reason: { kind: "old", version: "v22.12.0" },
+    },
+    fix: () => `${INSTALL_NODE}, then run the pacca command again`,
+    why: ({ reason }) =>
+      reason.kind === "missing"
+        ? `${TOOLS.node.missing}, and ${NEEDS_NODE}`
+        : `the node on PATH is version '${reason.version}', and ${NEEDS_NODE}`,
   },
   PACCA_NO_CHECKOUT: {
     example: {

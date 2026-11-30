@@ -45,8 +45,12 @@ const PLAIN_WORD = /^[\w%+,./:=@-]+$/u;
 
 const QUOTED_QUOTE = String.raw`'\''`;
 
+/** The word in single quotes for sh, whatever it holds. */
+export const quotedWord = (word: string) =>
+  `'${word.replaceAll("'", QUOTED_QUOTE)}'`;
+
 export const shellWord = (word: string) =>
-  PLAIN_WORD.test(word) ? word : `'${word.replaceAll("'", QUOTED_QUOTE)}'`;
+  PLAIN_WORD.test(word) ? word : quotedWord(word);
 
 export const shellCommand = (words: readonly string[]) =>
   words.map(shellWord).join(" ");

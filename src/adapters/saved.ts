@@ -5,11 +5,13 @@ import path from "node:path";
 import * as z from "zod";
 
 import { BranchSchema } from "../domain/branch.ts";
+import type { Variant } from "../domain/commands.ts";
 import type { ConfigReason, Problem } from "../domain/problems.ts";
 import type { Env } from "../domain/settings.ts";
 import { parseJson } from "../utils/json.ts";
 import { hasErrorCode } from "../utils/node-error.ts";
 import { userDirs } from "../utils/xdg.ts";
+import { replaceFile } from "./files.ts";
 
 const ConfigSchema = z.strictObject({
   branch: BranchSchema.optional(),
@@ -20,7 +22,7 @@ const ConfigSchema = z.strictObject({
     .optional(),
 });
 
-type Saved = z.infer<typeof ConfigSchema>;
+export type Saved = z.infer<typeof ConfigSchema>;
 
 const EXPECTED = {
   branch: "branch",
@@ -124,4 +126,16 @@ export const readConfig = async (env: Env) => {
     exists,
     file,
   };
+};
+
+/** Writes the config file whole, through a new file and a rename. */
+export const saveConfig = (
+  file: string,
+  saved: Saved & { readonly workspace: string },
+  at: { readonly pid: number; readonly variant: Variant }
+) => {
+  replaceFile(file, `${JSON.stringify(saved, null, 2)}\n`, {
+    ...at,
+    mode: null,
+  });
 };

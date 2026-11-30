@@ -15,6 +15,10 @@ import type { WorkspaceChoice, WorkspaceSource } from "./workspace.ts";
 
 export type LockUnusableReason = "cannot-make" | "not-directory";
 
+export type NodeReason =
+  | { readonly kind: "missing" }
+  | { readonly kind: "old"; readonly version: string };
+
 export type SettingReason =
   | { readonly kind: "branch" }
   | { readonly kind: "compose-project" }
@@ -195,6 +199,12 @@ export interface ProblemFields {
     readonly from: WorkspaceSource;
     readonly reason: MakeWorkspaceReason;
   };
+  readonly PACCA_CANNOT_WRITE: {
+    readonly action: "remove" | "write";
+    readonly dir: string;
+    readonly file: string;
+    readonly variant: Variant;
+  };
   readonly PACCA_CLONE_UNUSABLE: {
     readonly dir: string;
     readonly reason: CloneUnusableReason;
@@ -286,6 +296,10 @@ export interface ProblemFields {
     readonly reason: SettingReason;
     readonly value: string;
   };
+  readonly PACCA_LAUNCHER_NOT_PACCAS: {
+    readonly launcher: string;
+    readonly variant: Variant;
+  };
   readonly PACCA_LINK_BLOCKED: {
     readonly link: string;
     readonly variant: Variant;
@@ -327,6 +341,7 @@ export interface ProblemFields {
     readonly variant: Variant;
     readonly workspace: string;
   };
+  readonly PACCA_NODE_UNUSABLE: { readonly reason: NodeReason };
   readonly PACCA_NO_WORKSPACE: {
     readonly chosen: WorkspaceChoice | null;
     readonly cwd: string;
@@ -396,6 +411,7 @@ export type Problem<Code extends ProblemCode = ProblemCode> = {
 export const EXIT_STATUS_BY_CODE = {
   PACCA_BRANCH_MISSING: 1,
   PACCA_CANNOT_MAKE_WORKSPACE: 2,
+  PACCA_CANNOT_WRITE: 1,
   PACCA_CLONE_UNUSABLE: 1,
   PACCA_COMPOSE_FAILED: 1,
   PACCA_COMPOSE_UNREADABLE: 1,
@@ -411,12 +427,14 @@ export const EXIT_STATUS_BY_CODE = {
   PACCA_INVALID_CONFIG: 2,
   PACCA_INVALID_PYPROJECT: 1,
   PACCA_INVALID_SETTING: 2,
+  PACCA_LAUNCHER_NOT_PACCAS: 1,
   PACCA_LINK_BLOCKED: 1,
   PACCA_LOCK_HELD: 75,
   PACCA_LOCK_UNUSABLE: 1,
   PACCA_MIGRATION_FAILED: 1,
   PACCA_NO_CHECKOUT: 1,
   PACCA_NOT_IGNORED: 1,
+  PACCA_NODE_UNUSABLE: 1,
   PACCA_NOTHING_TO_STOP: 1,
   PACCA_NOT_SYNCED: 1,
   PACCA_NO_WORKSPACE: 2,
