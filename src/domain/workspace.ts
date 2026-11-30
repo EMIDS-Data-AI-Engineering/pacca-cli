@@ -46,3 +46,11 @@ export const workspaceProblems = (
           mayMake: need === "may-make",
         } as const,
       ];
+
+export const workspaceDir = ({ chosen }: WorkspaceLookup) => {
+  if (chosen?.state !== "workspace") {
+    throw new Error("a command that needs a workspace ran without one");
+  }
+
+  return chosen.dir;
+};

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { makeSandbox, processOptions } from "../support/helpers.ts";
 import type { Env, Sandbox } from "../support/helpers.ts";
-import { FIXTURE_BIN } from "../support/real-git.ts";
+import { FIXTURE_BIN } from "../support/programs.ts";
 import { REPO_NAMES } from "../support/repos.ts";
 
 const STUB = path.join(FIXTURE_BIN, "git");

@@ -4,7 +4,7 @@ import path from "node:path";
 
 import type { TestProject } from "vite-plus/test/node";
 
-import { REAL_GIT } from "../support/real-git.ts";
+import { REAL_GIT } from "../support/programs.ts";
 import { buildFixture } from "./build.ts";
 
 declare module "vitest" {

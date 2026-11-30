@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { inject, onTestFinished } from "vite-plus/test";
 
 import { TEST_ORG } from "../fixture/build.ts";
-import { FIXTURE_BIN, REAL_GIT } from "./real-git.ts";
+import { FIXTURE_BIN, REAL_GIT } from "./programs.ts";
 import { REPO_NAMES } from "./repos.ts";
 
 export const MAIN = fileURLToPath(

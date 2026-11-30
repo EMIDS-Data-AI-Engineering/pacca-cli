@@ -1,3 +1,4 @@
+import { mkdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -8,6 +9,8 @@ import {
   problemText,
   writeConfig,
 } from "../support/helpers.ts";
+import { REPO_NAMES } from "../support/repos.ts";
+import { makeRepos } from "../support/workspaces.ts";
 
 const FIX =
   "name a workspace with -C <dir>, or run `pacca setup` inside one to save it";
@@ -59,6 +62,36 @@ describe("the workspace", () => {
       );
     }
   );
+
+  it("counts a directory of clones with links in stack/ as a workspace, whose status reports every link missing", () => {
+    const sandbox = makeSandbox();
+
+    makeRepos(sandbox).clone("pacca-control-plane", "dev");
+    mkdirSync(path.join(sandbox.cwd, "stack"));
+    symlinkSync(
+      path.join("..", "pacca-control-plane"),
+      path.join(sandbox.cwd, "stack", "pacca-control-plane")
+    );
+
+    const { status, stdout } = pacca(["--json", "status"], { sandbox });
+    const envelope: unknown = JSON.parse(stdout);
+
+    expect({ envelope, status }).toMatchObject({
+      envelope: {
+        ok: true,
+        result: {
+          repos: REPO_NAMES.map((repo) => ({
+            repo,
+            layout: repo === "pacca-control-plane" ? "clone" : null,
+            link: null,
+            running: null,
+          })),
+          workspace: sandbox.cwd,
+        },
+      },
+      status: 0,
+    });
+  });
 
   it("names a directory -C gives that does not exist", () => {
     const sandbox = makeSandbox();

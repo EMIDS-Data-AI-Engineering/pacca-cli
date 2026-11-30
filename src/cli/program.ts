@@ -2,6 +2,7 @@ import { Command, CommanderError } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
 import { doctor } from "../actions/doctor.ts";
+import { status } from "../actions/status.ts";
 import type { Host } from "../adapters/host.ts";
 import { watchPipes } from "../adapters/output.ts";
 import { createRunner } from "../adapters/run.ts";
@@ -22,6 +23,7 @@ import type { Problem, Problems } from "../domain/problems.ts";
 import { parseRepoNames } from "../domain/repos.ts";
 import { readSettings } from "../domain/settings.ts";
 import type { Env, SavedSettings } from "../domain/settings.ts";
+import { renderStatus, renderStatusRows } from "../domain/status-view.ts";
 import type { Styles } from "../domain/styles.ts";
 import { workspaceProblems } from "../domain/workspace.ts";
 import type { WorkspaceLookup } from "../domain/workspace.ts";
@@ -125,6 +127,7 @@ export const prepare = (
 
 interface Outcome<Result extends Json> {
   readonly problems: readonly Problem[];
+  readonly resultOnFailure: "keep" | "leave-out";
   readonly value: Result;
 }
 
@@ -142,7 +145,18 @@ const ACTIONS: Partial<
   Record<CommandName, (context: Context, finish: Finish) => Promise<void>>
 > = {
   doctor: async (context, finish) => {
-    finish(await doctor(context), renderDoctor);
+    finish(
+      { ...(await doctor(context)), resultOnFailure: "keep" },
+      renderDoctor
+    );
+  },
+  status: async (context, finish) => {
+    const outcome = await status(context);
+
+    finish(
+      { ...outcome, resultOnFailure: "leave-out" },
+      outcome.problems.length === 0 ? renderStatus : renderStatusRows
+    );
   },
 };
 
@@ -214,13 +228,16 @@ export const runCli = async (
     }
   };
 
-  const finish: Finish = ({ problems: [first, ...rest], value }, render) => {
+  const finish: Finish = (
+    { problems: [first, ...rest], resultOnFailure, value },
+    render
+  ) => {
     if (!json) {
       host.stdout.write(render(value, streamStyles(host.env, host.stdout)));
     }
 
     if (first !== undefined) {
-      fail([first, ...rest], value);
+      fail([first, ...rest], resultOnFailure === "keep" ? value : undefined);
     } else if (json) {
       host.stdout.write(renderEnvelope(succeeded(command, value)));
     }

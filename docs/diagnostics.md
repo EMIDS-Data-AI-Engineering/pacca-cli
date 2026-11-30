@@ -16,6 +16,18 @@ Example:
 ╰▶ fix: follow each failed check's fix, then run `pacca doctor` again
 ```
 
+## PACCA_GIT_FAILED
+
+- Why: pacca-cortex-api: `git status --porcelain=v2 --branch -z` in '/home/you/pacca/pacca-cortex-api/dev' exited with status 128: fatal: not a git repository (or any of the parent directories): .git
+- Fix: fix what git reported for pacca-cortex-api, then run `pacca status` again
+
+Example:
+
+```text
+[PACCA_GIT_FAILED] pacca-cortex-api: `git status --porcelain=v2 --branch -z` in '/home/you/pacca/pacca-cortex-api/dev' exited with status 128: fatal: not a git repository (or any of the parent directories): .git
+╰▶ fix: fix what git reported for pacca-cortex-api, then run `pacca status` again
+```
+
 ## PACCA_INVALID_CONFIG
 
 - Why: config file '/home/you/.config/pacca/config.json' has branch "feature/", which is not a valid branch name

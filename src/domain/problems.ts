@@ -1,5 +1,6 @@
 import type { Variant } from "./commands.ts";
 import type { ExitStatus } from "./exit.ts";
+import type { RepoName } from "./repos.ts";
 import type { CheckId } from "./results.ts";
 import type { Tool } from "./tools.ts";
 import type { WorkspaceChoice } from "./workspace.ts";
@@ -37,6 +38,15 @@ export type ConfigReason<Kind extends ConfigReasonKind = ConfigReasonKind> = {
 export interface ProblemFields {
   readonly PACCA_DOCTOR_FAILED: {
     readonly checks: readonly [CheckId, ...CheckId[]];
+  };
+  readonly PACCA_GIT_FAILED: {
+    readonly args: readonly string[];
+    readonly dir: string;
+    readonly exit: number | null;
+    readonly repo: RepoName;
+    readonly signal: string | null;
+    readonly tail: readonly string[];
+    readonly variant: Variant;
   };
   readonly PACCA_INVALID_CONFIG: {
     readonly file: string;
@@ -83,6 +93,7 @@ export type Problem<Code extends ProblemCode = ProblemCode> = {
 
 export const EXIT_STATUS_BY_CODE = {
   PACCA_DOCTOR_FAILED: 1,
+  PACCA_GIT_FAILED: 1,
   PACCA_INVALID_CONFIG: 2,
   PACCA_INVALID_SETTING: 2,
   PACCA_NO_WORKSPACE: 2,

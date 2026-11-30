@@ -30,11 +30,12 @@ interface Git {
   readonly searchPath: string;
 }
 
-const gitIn =
+export const gitIn =
   (root: string, { file, searchPath }: Git) =>
   (cwd: string, args: readonly string[]) =>
     execFileSync(file, args, {
       cwd,
+      encoding: "utf-8",
       env: {
         GIT_AUTHOR_DATE: FIXED_DATE,
         GIT_AUTHOR_EMAIL: "fixture@pacca.invalid",
@@ -47,7 +48,7 @@ const gitIn =
         HOME: root,
         PATH: searchPath,
       },
-      stdio: "ignore",
+      stdio: ["ignore", "pipe", "pipe"],
     });
 
 export const remoteOf = (root: string, repo: TestRepo) =>

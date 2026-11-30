@@ -70,7 +70,7 @@ const keepTail = () => {
 
 type Writer = Pick<NodeJS.WritableStream, "write">;
 
-type CallEnv = Env & { readonly PATH?: never };
+export type CallEnv = Env & { readonly PATH?: never };
 
 export const createRunner = ({
   env,

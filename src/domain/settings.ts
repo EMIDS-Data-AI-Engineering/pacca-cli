@@ -82,11 +82,14 @@ const invalid = ({ from, name, value }: Given, reason: SettingReason) =>
     value,
   }) satisfies Problem;
 
-const readValue = <Value>(
-  schema: z.ZodType<Value, string>,
+const readValue = <
+  Schema extends z.ZodType<unknown, string>,
+  Fallback = z.output<Schema>,
+>(
+  schema: Schema,
   reason: SettingReason,
   given: readonly Given[],
-  fallback: Value
+  fallback: Fallback
 ) => {
   const parsed = given.map((value) => ({
     given: value,
@@ -190,7 +193,7 @@ export const readSettings = (
     ZeroOrOneSchema.parse(VARIABLES.PACCA_SKIP_RUNNER_IMAGE.default)
   );
 
-  const jobs = readValue<number | null>(
+  const jobs = readValue(
     JobsSchema,
     { kind: "jobs" },
     [...flag("--jobs", flags.jobs), ...variable("PACCA_JOBS")],

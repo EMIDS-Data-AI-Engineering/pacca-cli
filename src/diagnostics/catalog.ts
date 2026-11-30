@@ -1,7 +1,7 @@
 import { defineDiagnostics } from "nostics";
 import type { Diagnostic } from "nostics";
 
-import { listOf } from "../domain/format.ts";
+import { listOf, shellCommand } from "../domain/format.ts";
 import type {
   ConfigReason,
   ConfigReasonKind,
@@ -54,6 +54,20 @@ const CONFIG_WHY: ConfigWhy = {
 const configWhy = <Kind extends ConfigReasonKind>(reason: ConfigReason<Kind>) =>
   CONFIG_WHY[reason.kind](reason);
 
+const endingOf = ({
+  exit,
+  signal,
+}: Pick<ProblemFields["PACCA_GIT_FAILED"], "exit" | "signal">) =>
+  exit === null
+    ? `was stopped by ${signal ?? "a signal"}`
+    : `exited with status ${exit}`;
+
+const lastWords = (tail: readonly string[]) => {
+  const said = tail.findLast((line) => line.trim() !== "");
+
+  return said === undefined ? "" : `: ${said.trim()}`;
+};
+
 const didYouMean = (closest: string | null, rest: string) =>
   closest === null
     ? rest
@@ -78,6 +92,24 @@ export const ENTRIES: Entries = {
 
       return `the doctor check${checks.length === 1 ? "" : "s"} ${names} failed`;
     },
+  },
+  PACCA_GIT_FAILED: {
+    example: {
+      args: ["status", "--porcelain=v2", "--branch", "-z"],
+      code: "PACCA_GIT_FAILED",
+      dir: "/home/you/pacca/pacca-cortex-api/dev",
+      exit: 128,
+      repo: "pacca-cortex-api",
+      signal: null,
+      tail: [
+        "fatal: not a git repository (or any of the parent directories): .git",
+      ],
+      variant: "status",
+    },
+    fix: ({ repo, variant }) =>
+      `fix what git reported for ${repo}, then run \`pacca ${variant}\` again`,
+    why: (fields) =>
+      `${fields.repo}: \`${shellCommand(["git", ...fields.args])}\` in '${fields.dir}' ${endingOf(fields)}${lastWords(fields.tail)}`,
   },
   PACCA_INVALID_CONFIG: {
     example: {
