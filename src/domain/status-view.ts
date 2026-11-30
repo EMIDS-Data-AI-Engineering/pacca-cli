@@ -1,4 +1,11 @@
-import { listOf, plural, shellCommand } from "./format.ts";
+import {
+  alignRows,
+  cell,
+  EMPTY_CELL,
+  listOf,
+  plural,
+  shellCommand,
+} from "./format.ts";
 import type {
   Checkout,
   Hint,
@@ -8,25 +15,13 @@ import type {
 } from "./results.ts";
 import type { Styles } from "./styles.ts";
 
-interface Cell {
-  readonly plain: string;
-  readonly shown: string;
-}
-
-const cell = (plain: string, shown = plain) =>
-  ({ plain, shown }) satisfies Cell;
-
-const EMPTY = cell("");
-
-const GAP = "  ";
-
 const OTHER_MARK = "  ○";
 
 const isOutsideRepo = (dir: string) => dir === ".." || dir.startsWith("../");
 
 const dirOf = (dir: string, branch: string | null) =>
   dir === "" || dir === branch?.replaceAll("/", "_")
-    ? EMPTY
+    ? EMPTY_CELL
     : cell(`in ${dir}/`);
 
 const countsOf = ({ ahead, behind }: Checkout, styles: Styles) => {
@@ -58,9 +53,9 @@ const rowsOf = (status: RepoStatus, defaultBranch: string, styles: Styles) => {
     worktree.state === "gone"
       ? [
           branchOf(worktree.branch),
-          EMPTY,
+          EMPTY_CELL,
           cell("gone", styles.red("gone")),
-          EMPTY,
+          EMPTY_CELL,
         ]
       : [
           branchOf(worktree.branch),
@@ -76,10 +71,10 @@ const rowsOf = (status: RepoStatus, defaultBranch: string, styles: Styles) => {
       ? [
           cell(status.repo),
           cell("missing", styles.red("missing")),
-          EMPTY,
-          EMPTY,
-          EMPTY,
-          status.link === null ? EMPTY : cell(`→ ${status.link}`),
+          EMPTY_CELL,
+          EMPTY_CELL,
+          EMPTY_CELL,
+          status.link === null ? EMPTY_CELL : cell(`→ ${status.link}`),
         ]
       : [
           cell(status.repo),
@@ -111,24 +106,10 @@ export const renderStatusRows = (
 ) => {
   const rows = repos.flatMap((repo) => rowsOf(repo, branch, styles));
 
-  const columns = Math.max(0, ...rows.map(({ cells }) => cells.length));
-
-  const widths = Array.from({ length: columns }, (_, index) =>
-    Math.max(0, ...rows.map(({ cells }) => cells[index]?.plain.length ?? 0))
-  );
-
   return lines(
-    rows.map(({ cells, dim }) => {
-      const line = cells
-        .map(
-          ({ plain, shown }, index) =>
-            `${shown}${" ".repeat((widths[index] ?? 0) - plain.length)}`
-        )
-        .join(GAP)
-        .trimEnd();
-
-      return dim ? styles.dim(line) : line;
-    })
+    alignRows(rows, ({ cells }) => cells).map(({ line, row }) =>
+      row.dim ? styles.dim(line) : line
+    )
   );
 };
 

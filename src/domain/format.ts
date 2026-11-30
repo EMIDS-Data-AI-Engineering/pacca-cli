@@ -14,3 +14,37 @@ export const shellWord = (word: string) =>
 
 export const shellCommand = (words: readonly string[]) =>
   words.map(shellWord).join(" ");
+
+export interface Cell {
+  readonly plain: string;
+  readonly shown: string;
+}
+
+export const cell = (plain: string, shown = plain) =>
+  ({ plain, shown }) satisfies Cell;
+
+export const EMPTY_CELL = cell("");
+
+const GAP = "  ";
+
+export const alignRows = <Row>(
+  rows: readonly Row[],
+  cellsOf: (row: Row) => readonly Cell[]
+) => {
+  const columns = Math.max(0, ...rows.map((row) => cellsOf(row).length));
+
+  const widths = Array.from({ length: columns }, (_, index) =>
+    Math.max(0, ...rows.map((row) => cellsOf(row)[index]?.plain.length ?? 0))
+  );
+
+  return rows.map((row) => ({
+    row,
+    line: cellsOf(row)
+      .map(
+        ({ plain, shown }, index) =>
+          `${shown}${" ".repeat((widths[index] ?? 0) - plain.length)}`
+      )
+      .join(GAP)
+      .trimEnd(),
+  }));
+};

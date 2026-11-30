@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { listOf, plural, shellCommand, shellWord } from "./format.ts";
+import {
+  alignRows,
+  cell,
+  EMPTY_CELL,
+  listOf,
+  plural,
+  shellCommand,
+  shellWord,
+} from "./format.ts";
 
 describe(listOf, () => {
   it("joins with commas and a last 'and'", () => {
@@ -39,5 +47,21 @@ describe(shellCommand, () => {
     expect(shellCommand(["pacca", "-C", "/my work", "up"])).toBe(
       "pacca -C '/my work' up"
     );
+  });
+});
+
+describe(alignRows, () => {
+  it("pads each column to its widest plain text, leaves styling out of the width, and trims each line's end", () => {
+    const rows = [
+      [cell("backend"), cell("running", "<green>running</green>"), EMPTY_CELL],
+      [cell("synapse_backend"), cell("exited"), cell("1")],
+      [cell("mail")],
+    ];
+
+    expect(alignRows(rows, (cells) => cells)).toStrictEqual([
+      { row: rows[0], line: "backend          <green>running</green>" },
+      { row: rows[1], line: "synapse_backend  exited   1" },
+      { row: rows[2], line: "mail" },
+    ]);
   });
 });
