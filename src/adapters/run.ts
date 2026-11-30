@@ -14,7 +14,7 @@ const TAIL_LINES = 20;
 
 const LONGEST_PARTIAL_LINE = 4096;
 
-const NOT_THERE = ["EACCES", "ELOOP", "ENOENT", "ENOTDIR"];
+const NOT_THERE = ["EACCES", "ELOOP", "ENAMETOOLONG", "ENOENT", "ENOTDIR"];
 
 const isExecutableFile = async (file: string) => {
   try {

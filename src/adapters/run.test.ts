@@ -163,6 +163,30 @@ describe(createRunner, () => {
     });
   });
 
+  it("keeps the last 20 lines when the last one ends with a newline", async () => {
+    const root = makeRoot();
+
+    const { runner } = runnerIn(
+      root,
+      'i=1; while [ $i -le 25 ]; do echo "line $i" >&2; i=$((i + 1)); done'
+    );
+
+    const { tail } = await runner.run("git", [], { ...AS_STATUS, cwd: root });
+
+    expect(tail).toStrictEqual(
+      Array.from({ length: 20 }, (_, index) => `line ${index + 6}`)
+    );
+  });
+
+  it("keeps only the last 4096 characters of a line with no newline", async () => {
+    const root = makeRoot();
+    const { runner } = runnerIn(root, 'printf "%05000d" 0 >&2');
+
+    const { tail } = await runner.run("git", [], { ...AS_STATUS, cwd: root });
+
+    expect(tail).toStrictEqual(["0".repeat(4096)]);
+  });
+
   it("writes none of the child's stderr when quiet, and still keeps its tail", async () => {
     const root = makeRoot();
 
@@ -189,6 +213,20 @@ describe(createRunner, () => {
     );
 
     expect(stdout).toBe("git");
+  });
+
+  it("finds a program on the runner's PATH, as run looks it up", async () => {
+    const root = makeRoot();
+    const bin = path.join(root, "bin");
+
+    makeProgram(bin, "git", "");
+
+    await expect(
+      Promise.all([
+        runnerOn(bin).find("git"),
+        runnerOn(path.join(root, "empty")).find("git"),
+      ])
+    ).resolves.toStrictEqual([path.join(bin, "git"), null]);
   });
 
   it("reports a program that is not on PATH as PACCA_TOOL_MISSING, naming what needed it", async () => {
@@ -248,6 +286,8 @@ describe(findOnPath, () => {
     const relative = path.join(root, "relative");
     const directory = path.join(root, "directory");
     const notExecutable = path.join(root, "not-executable");
+    const aFile = path.join(root, "a-file");
+    const loop = path.join(root, "loop");
     const first = path.join(root, "first");
     const second = path.join(root, "second");
 
@@ -255,6 +295,9 @@ describe(findOnPath, () => {
     mkdirSync(path.join(directory, "git"), { recursive: true });
     makeProgram(notExecutable, "git", "");
     chmodSync(path.join(notExecutable, "git"), 0o644);
+    writeFileSync(aFile, "");
+    mkdirSync(loop);
+    symlinkSync("git", path.join(loop, "git"));
     makeProgram(first, "git", "");
     makeProgram(second, "git", "");
 
@@ -264,6 +307,9 @@ describe(findOnPath, () => {
       path.join("../".repeat(64), relative),
       directory,
       notExecutable,
+      aFile,
+      loop,
+      path.join(root, "x".repeat(300)),
       first,
       second,
     ].join(path.delimiter);
