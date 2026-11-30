@@ -187,6 +187,7 @@ export interface Globals {
 
 interface Payloads {
   readonly compose: ComposeRequest;
+  readonly install: { readonly remove: boolean };
   readonly link: LinkRequest;
   readonly logs: LogsRequest;
 }
@@ -451,12 +452,13 @@ export const addCommands = (
       .option("--remove", "take away what install made")
   );
 
-  install.action(async (repos, { jobs }) => {
+  install.action(async (repos, { jobs, remove = false }) => {
     await invoke(install, {
       repos,
       command: "install",
-      request: null,
+      request: { remove },
       settings: { jobs: jobs ?? null },
+      variant: remove ? "install --remove" : "install",
     });
   });
 

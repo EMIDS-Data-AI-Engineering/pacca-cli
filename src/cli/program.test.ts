@@ -93,6 +93,8 @@ const ARGUMENTS: Readonly<Record<CommandName, readonly string[]>> = {
   up: [],
 };
 
+const WITH_REQUEST = new Set(["compose", "install", "link", "logs"]);
+
 const TAKE_GLOBALS_ANYWHERE = Object.entries(ARGUMENTS)
   .filter(([command]) => command !== "compose")
   .map(([command, args]) => ({ args, command }));
@@ -380,10 +382,7 @@ describe("the logs request", () => {
   it("gives every command without a request of its own no request", async () => {
     const requests = await Promise.all(
       Object.entries(ARGUMENTS)
-        .filter(
-          ([command]) =>
-            command !== "compose" && command !== "link" && command !== "logs"
-        )
+        .filter(([command]) => !WITH_REQUEST.has(command))
         .map(async ([command, args]) => {
           const [invocation] = await invocationsOf([command, ...args]);
 
@@ -393,6 +392,30 @@ describe("the logs request", () => {
 
     expect(requests.filter((request) => request !== null)).toStrictEqual([]);
   });
+});
+
+describe("the install request", () => {
+  it.each([
+    { args: ["install", "cortex-ui"], remove: false, variant: "install" },
+    {
+      args: ["install", "--remove", "cortex-ui"],
+      remove: true,
+      variant: "install --remove",
+    },
+  ])(
+    "pacca $args asks for the $variant variant",
+    async ({ args, remove, variant }) => {
+      const [invocation] = await invocationsOf(args);
+
+      expect({
+        request: invocation?.request,
+        variant: invocation?.variant,
+      }).toStrictEqual({
+        variant,
+        request: { remove },
+      });
+    }
+  );
 });
 
 describe("the compose request", () => {

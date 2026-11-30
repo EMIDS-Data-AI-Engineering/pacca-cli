@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 
-import { dockerLog, gitLog } from "./helpers.ts";
+import { dockerLog, gitLog, installLog } from "./helpers.ts";
 import type { Sandbox } from "./helpers.ts";
 
 interface Call {
@@ -58,3 +58,13 @@ export const dockerCalls = (sandbox: Sandbox) =>
 /** Each call pacca made to git, through the stub, in the order they began. */
 export const gitCalls = (sandbox: Sandbox) =>
   recordsIn(gitLog(sandbox)).map((lines) => callOf(lines));
+
+/**
+ * Each call pacca made to npm, pnpm, uv, or node, through the stub, in the
+ * order they began, with the tool's name.
+ */
+export const installCalls = (sandbox: Sandbox) =>
+  recordsIn(installLog(sandbox)).map((lines) => ({
+    ...callOf(lines),
+    tool: valuesAfter("tool ", lines).join(""),
+  }));

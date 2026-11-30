@@ -1,0 +1,146 @@
+#!/bin/sh
+# The e2e tests reach this through the links npm, pnpm, uv, and node, which go
+# first on PATH. It answers as the tool its link is named for, and never
+# installs anything real. These variables change what it does:
+#
+#   PACCA_TEST_INSTALL_LOG    append each call here, in the docker stub's form,
+#                             with a `tool` line that names the tool
+#   PACCA_TEST_INSTALL_FAIL   fail every call whose directory holds this text,
+#                             after 25 lines of output on stdout and stderr
+#   PACCA_TEST_INSTALL_SLOW   make every call whose directory holds this text
+#                             nap for 30 seconds first. Once its traps are set,
+#                             it writes its pid to <state>/napping. It writes
+#                             each SIGINT or SIGTERM it gets to <state>/signals
+#                             and exits 1.
+#   PACCA_TEST_INSTALL_STATE  the directory that holds <state>
+#   PACCA_TEST_NODE_VERSION   what `node --version` prints, v26.13.1 when unset
+#
+# `npm ci` removes node_modules first, as the real one does. `uv venv` keeps
+# what the directory holds, as `--allow-existing` asks. Each tool writes a
+# progress line on stdout and one on stderr.
+
+tool=${0##*/}
+
+# Calls that run at once take turns appending, as the docker stub's do.
+log_call() {
+  [ -n "$PACCA_TEST_INSTALL_LOG" ] || return 0
+
+  record=$(
+    printf 'call %s\n' "$PWD"
+    printf 'tool %s\n' "$tool"
+    for arg in "$@"; do
+      printf 'arg %s\n' "$arg"
+    done
+    printf 'end'
+  )
+  lock="$PACCA_TEST_INSTALL_LOG.lock"
+  tries=0
+  until mkdir "$lock" 2>/dev/null || [ "$tries" -ge 500 ]; do
+    sleep 0.01
+    tries=$((tries + 1))
+  done
+
+  printf '%s\n' "$record" >>"$PACCA_TEST_INSTALL_LOG"
+  rmdir "$lock" 2>/dev/null
+}
+
+here() {
+  [ -n "$1" ] || return 1
+  case "$PWD" in
+  *"$1"*) return 0 ;;
+  *) return 1 ;;
+  esac
+}
+
+nap() {
+  here "$PACCA_TEST_INSTALL_SLOW" || return 0
+
+  mkdir -p "$PACCA_TEST_INSTALL_STATE"
+  signals="$PACCA_TEST_INSTALL_STATE/signals"
+  trap 'echo INT >>"$signals"; exit 1' INT
+  trap 'echo TERM >>"$signals"; exit 1' TERM
+  echo "$$" >"$PACCA_TEST_INSTALL_STATE/napping"
+
+  # A trap runs only once the command in front of it ends, so the nap is made
+  # of short sleeps.
+  rounds=0
+  while [ "$rounds" -lt 600 ]; do
+    sleep 0.05
+    rounds=$((rounds + 1))
+  done
+  trap - INT TERM
+}
+
+fail() {
+  i=1
+  while [ "$i" -le 25 ]; do
+    echo "$tool error line $i"
+    i=$((i + 1))
+  done
+  echo "$tool: giving up in $PWD" >&2
+  exit 1
+}
+
+# The directory after the last argument, as `uv venv <path>` takes it.
+last() {
+  for arg in "$@"; do
+    final=$arg
+  done
+  printf '%s\n' "$final"
+}
+
+# The .venv that `uv pip install --python <venv>/bin/python` installs into.
+venv_of() {
+  while [ "$#" -gt 1 ]; do
+    if [ "$1" = "--python" ]; then
+      dirname "$(dirname "$2")"
+      return
+    fi
+    shift
+  done
+}
+
+log_call "$@"
+
+if [ "$tool" = node ]; then
+  if [ "$1" = "--version" ]; then
+    echo "${PACCA_TEST_NODE_VERSION:-v26.13.1}"
+    exit 0
+  fi
+  echo "node stub: no answer for $*" >&2
+  exit 99
+fi
+
+nap
+here "$PACCA_TEST_INSTALL_FAIL" && fail
+
+case "$tool $1" in
+"npm ci")
+  rm -rf node_modules
+  mkdir node_modules
+  echo '{}' >node_modules/.package-lock.json
+  echo "added 1 package in 0.1s"
+  echo "npm warn deprecated left-pad@1.3.0" >&2
+  ;;
+"pnpm install")
+  mkdir -p node_modules/.pnpm
+  echo "Packages: +1"
+  echo "Done in 0.1s" >&2
+  ;;
+"uv venv")
+  venv=$(last "$@")
+  mkdir -p "$venv/bin"
+  : >"$venv/bin/python"
+  echo "Creating virtual environment at: $venv" >&2
+  ;;
+"uv pip")
+  venv=$(venv_of "$@")
+  printf '%s\n' "$*" >"$venv/installed"
+  echo "Resolved 1 package"
+  echo "Installed 1 package in 3ms" >&2
+  ;;
+*)
+  echo "$tool stub: no answer for $*" >&2
+  exit 99
+  ;;
+esac

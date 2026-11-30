@@ -3,6 +3,7 @@ import { Command, CommanderError } from "@commander-js/extra-typings";
 import pkg from "../../package.json" with { type: "json" };
 import { runCompose } from "../actions/compose.ts";
 import { doctor } from "../actions/doctor.ts";
+import { install, removeInstalls } from "../actions/install.ts";
 import { link } from "../actions/link.ts";
 import { readLogs, showLogs } from "../actions/logs.ts";
 import { ps } from "../actions/ps.ts";
@@ -193,6 +194,21 @@ const ACTIONS: Actions = {
       { ...(await doctor(context)), resultOnFailure: "keep" },
       renderDoctor
     );
+  },
+  install: async (context, finish, request) => {
+    const row = context.json ? renderNothing : context.show;
+
+    if (request.remove) {
+      finish(
+        { ...(await removeInstalls(context, row)), resultOnFailure: "keep" },
+        renderNothing
+      );
+    } else {
+      finish(
+        { ...(await install(context, row)), resultOnFailure: "keep" },
+        renderNothing
+      );
+    }
   },
   link: async (context, finish, request) => {
     const { pacca, ...outcome } = await link({ ...context, request });

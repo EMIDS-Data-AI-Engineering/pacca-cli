@@ -101,9 +101,8 @@ const STUB_UTILITIES = [
 ];
 
 /**
- * A PATH directory of links to the docker and git stubs, and to the real
- * programs the stubs and pacca's checks run, leaving out each one named in
- * `without`.
+ * A PATH directory of links to the stubs, and to the real programs the stubs
+ * and pacca's checks run, leaving out each one named in `without`.
  */
 export const toolsBin = (
   { root }: Sandbox,
@@ -112,8 +111,9 @@ export const toolsBin = (
   const bin = mkdtempSync(path.join(root, "tools-"));
 
   const programs = [
-    ["docker", path.join(FIXTURE_BIN, "docker")],
-    ["git", path.join(FIXTURE_BIN, "git")],
+    ...["docker", "git", "node", "npm", "pnpm", "uv"].map(
+      (name) => [name, path.join(FIXTURE_BIN, name)] as const
+    ),
     ...["openssl", "python3", ...STUB_UTILITIES].map(
       (name) => [name, onPath(name)] as const
     ),
@@ -161,6 +161,8 @@ export const dockerLog = ({ root }: Sandbox) => path.join(root, "docker.log");
 
 export const gitLog = ({ root }: Sandbox) => path.join(root, "git.log");
 
+export const installLog = ({ root }: Sandbox) => path.join(root, "install.log");
+
 const keptSecret = (stdout: string, stderr: string) => {
   expect(`${stdout}${stderr}`).not.toContain(SECRET);
 };
@@ -185,6 +187,8 @@ export const processOptions = ({
       PACCA_TEST_GIT_LOG: gitLog(sandbox),
       PACCA_TEST_GIT_STATE: path.join(sandbox.root, "git"),
       PACCA_TEST_GIT_VERSION: GIT_VERSION,
+      PACCA_TEST_INSTALL_LOG: installLog(sandbox),
+      PACCA_TEST_INSTALL_STATE: path.join(sandbox.root, "install"),
       PACCA_TEST_REAL_GIT: REAL_GIT,
       PATH: [FIXTURE_BIN, process.env.PATH ?? ""].join(path.delimiter),
       XDG_CONFIG_HOME: sandbox.configHome,

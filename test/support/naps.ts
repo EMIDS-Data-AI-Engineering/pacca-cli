@@ -10,7 +10,7 @@ export const STOPPING =
 
 export const WAITING = { interval: 20, timeout: 10_000 };
 
-type Stub = "docker" | "git";
+type Stub = "docker" | "git" | "install";
 
 /** A file the stub writes in its state directory, or "" while it has not. */
 export const readState = ({ root }: Sandbox, stub: Stub, name: string) => {

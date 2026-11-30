@@ -121,30 +121,46 @@ export const createGit = (
     return tried.value;
   };
 
+  const failed = (
+    repo: RepoName,
+    dir: string,
+    args: readonly string[],
+    {
+      code,
+      signal,
+      tail,
+    }: {
+      readonly code: number | null;
+      readonly signal: string | null;
+      readonly tail: readonly string[];
+    }
+  ) =>
+    new PaccaError([
+      {
+        args,
+        dir,
+        repo,
+        signal,
+        tail,
+        variant,
+        code: "PACCA_GIT_FAILED",
+        exit: code,
+      },
+    ]);
+
   const git = async (
     repo: RepoName,
     dir: string,
     args: readonly string[],
     env: CallEnv = {}
   ) => {
-    const { code, signal, stdout, tail } = await call(dir, args, env);
+    const ran = await call(dir, args, env);
 
-    if (code !== 0) {
-      throw new PaccaError([
-        {
-          args,
-          dir,
-          repo,
-          signal,
-          tail,
-          variant,
-          code: "PACCA_GIT_FAILED",
-          exit: code,
-        },
-      ]);
+    if (ran.code !== 0) {
+      throw failed(repo, dir, args, ran);
     }
 
-    return stdout;
+    return ran.stdout;
   };
 
   return {
@@ -240,6 +256,16 @@ export const createGit = (
       const short = await git(repo, dir, ["rev-parse", "--short", commit]);
 
       return { ...status, sha: short.trim() };
+    },
+    isIgnored: async (repo: RepoName, dir: string, name: string) => {
+      const args = ["check-ignore", "-q", "--", name];
+      const ran = await call(dir, args);
+
+      if (ran.code === 0 || ran.code === 1) {
+        return ran.code === 0;
+      }
+
+      throw failed(repo, dir, args, ran);
     },
     layoutOf: async (repo: RepoName, dir: string) => {
       if (!(await exists(path.join(dir, ".git")))) {
