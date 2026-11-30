@@ -41,6 +41,21 @@ describe("PACCA_GIT_FAILED", () => {
       name: "git's output ends in blank lines",
     },
     {
+      change: { tail: ["fatal: Not possible to fast-forward, aborting."] },
+      message: `pacca-cortex-api: \`git status --porcelain=v2 --branch -z\` ${at} exited with status 128: fatal: Not possible to fast-forward, aborting`,
+      name: "git's last line ends in a full stop",
+    },
+    {
+      change: { tail: ["hint: waiting...  "] },
+      message: `pacca-cortex-api: \`git status --porcelain=v2 --branch -z\` ${at} exited with status 128: hint: waiting`,
+      name: "git's last line ends in dots",
+    },
+    {
+      change: { tail: ["git version 2.50.1"] },
+      message: `pacca-cortex-api: \`git status --porcelain=v2 --branch -z\` ${at} exited with status 128: git version 2.50.1`,
+      name: "git's last line holds dots before its end",
+    },
+    {
       change: { args: ["log", "--format=%h %s"] },
       message: `pacca-cortex-api: \`git log '--format=%h %s'\` ${at} exited with status 128: fatal: not a git repository (or any of the parent directories): .git`,
       name: "an argument needs quoting",

@@ -81,10 +81,13 @@ const endingOf = ({
     ? `was stopped by ${signal ?? "a signal"}`
     : `exited with status ${exit}`;
 
+const withoutFullStop = (text: string) =>
+  text.slice(0, text.split("").findLastIndex((char) => char !== ".") + 1);
+
 const lastWords = (tail: readonly string[]) => {
   const said = tail.findLast((line) => line.trim() !== "");
 
-  return said === undefined ? "" : `: ${said.trim()}`;
+  return said === undefined ? "" : `: ${withoutFullStop(said.trim())}`;
 };
 
 type ComposeWhy = {

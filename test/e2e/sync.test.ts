@@ -45,7 +45,9 @@ const SYNAPSE_API = "pacca-synapse-api";
 
 const IGNORED = ".bare/\n.git\n";
 
-const MERGE_REFUSED = "fatal: Not possible to fast-forward, aborting.";
+const MERGE_WORDS = "fatal: Not possible to fast-forward, aborting";
+
+const MERGE_REFUSED = `${MERGE_WORDS}.`;
 
 const FAILING_MERGE = {
   PACCA_TEST_GIT_FAIL: "merge",
@@ -55,7 +57,7 @@ const FAILING_MERGE = {
 
 const mergeFailed = (dir: string) => ({
   fix: "fix what git reported for pacca-cortex-ui, then run `pacca sync` again",
-  message: `pacca-cortex-ui: \`git merge -q --ff-only origin/dev\` in '${dir}' exited with status 128: ${MERGE_REFUSED}`,
+  message: `pacca-cortex-ui: \`git merge -q --ff-only origin/dev\` in '${dir}' exited with status 128: ${MERGE_WORDS}`,
 });
 
 const authFailed = (repo: string) =>
