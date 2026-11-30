@@ -35,6 +35,7 @@ export const verdictOf = (services: readonly ServiceStatus[]) => {
 
   return {
     kind: "down",
+    names: down.map((service) => service.name),
     reasons: down.map((service) => `${service.name} ${reasonOf(service)}`),
   } as const;
 };

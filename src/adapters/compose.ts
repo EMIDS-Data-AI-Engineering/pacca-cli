@@ -8,6 +8,7 @@ import type { LogsCall } from "../domain/logs.ts";
 import { PaccaError } from "../domain/problems.ts";
 import type { ComposeReason, Problem } from "../domain/problems.ts";
 import { checkoutVariables } from "../domain/repos.ts";
+import { SESSION_KEY_FILES } from "../domain/session-key.ts";
 import { parseStack } from "../domain/stack.ts";
 import type { Checkouts } from "../domain/stack.ts";
 import { composePlugin, daemonAnswers } from "./docker.ts";
@@ -156,6 +157,16 @@ export const openStack = async ({
 
       return ran.stdout;
     },
+    sessionKeys: async () =>
+      await Promise.all(
+        SESSION_KEY_FILES.map(async (name) => {
+          const key = path.join(plane, name);
+
+          const found = await statOf(key);
+
+          return { exists: found?.isFile() === true, path: key };
+        })
+      ),
     ps: async () => {
       const args = ["ps", "--all", "--format", "json"];
       const ran = await compose(args);

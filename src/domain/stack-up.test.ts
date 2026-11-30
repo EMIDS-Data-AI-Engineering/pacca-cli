@@ -73,6 +73,7 @@ describe(verdictOf, () => {
       ])
     ).toStrictEqual({
       kind: "down",
+      names: ["backend", "mail"],
       reasons: ["backend exited (exit status 1)", "mail has no container"],
     });
   });

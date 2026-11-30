@@ -1,11 +1,18 @@
+import { openStack } from "../adapters/compose.ts";
+import { OLDEST_COMPOSE, readDocker } from "../adapters/docker.ts";
 import type { Runner } from "../adapters/run.ts";
 import { readLinks } from "../adapters/workspace.ts";
 import { explain } from "../diagnostics/catalog.ts";
 import type { Tolerable } from "../domain/commands.ts";
 import { listOf } from "../domain/format.ts";
-import type { Problem } from "../domain/problems.ts";
+import { serviceStates } from "../domain/health.ts";
+import { PaccaError } from "../domain/problems.ts";
+import type { Problem, Problems } from "../domain/problems.ts";
 import type { Check, CheckId, DoctorResult } from "../domain/results.ts";
-import { TOOLS } from "../domain/tools.ts";
+import { sessionKeyNeed } from "../domain/session-key.ts";
+import { verdictOf } from "../domain/stack-up.ts";
+import { DAEMON_DOWN, START_DAEMON, TOOLS } from "../domain/tools.ts";
+import type { Program } from "../domain/tools.ts";
 import { WORKSPACE_SOURCE } from "../domain/workspace.ts";
 import type { WorkspaceLookup } from "../domain/workspace.ts";
 
@@ -19,9 +26,27 @@ const notOk = (
   fix: string
 ) => ({ id, status, summary, fix }) satisfies Check;
 
+const explained = (
+  id: CheckId,
+  status: "fail" | "skip",
+  problems: readonly Problem[]
+) => {
+  const each = problems.map((problem) => explain(problem));
+
+  return {
+    id,
+    status,
+    fix: [...new Set(each.map(({ fix }) => fix))].join("; "),
+    summary: each.map(({ why }) => why).join("; "),
+  } satisfies Check;
+};
+
 const GIT_VERSION = /^git version (?<version>\S+)/u;
 
 const AGAIN = "then run `pacca doctor` again";
+
+const followFix = (check: CheckId) =>
+  `follow the '${check}' check's fix, ${AGAIN}`;
 
 const gitCheck = async (runner: Runner, cwd: string) => {
   const found = await runner.find("git");
@@ -30,7 +55,7 @@ const gitCheck = async (runner: Runner, cwd: string) => {
     return notOk(
       "git",
       "fail",
-      `git is not on PATH, and ${TOOLS.git.neededBy} need it`,
+      `${TOOLS.git.missing}, and ${TOOLS.git.neededBy} need it`,
       `install git, ${AGAIN}`
     );
   }
@@ -52,6 +77,229 @@ const gitCheck = async (runner: Runner, cwd: string) => {
       );
 };
 
+type Docker = Awaited<ReturnType<typeof readDocker>>;
+
+const dockerCheck = (docker: Docker) => {
+  if (docker.found === null) {
+    return notOk(
+      "docker",
+      "fail",
+      `${TOOLS.docker.missing}, and ${TOOLS.docker.neededBy} need it`,
+      `install ${TOOLS.docker.product}, ${AGAIN}`
+    );
+  }
+
+  const { daemon, found, plugin, server } = docker;
+
+  if (plugin?.usable === true && daemon) {
+    return ok(
+      "docker",
+      [
+        `docker at '${found}'`,
+        ...(server === null ? [] : [`server ${server}`]),
+        `compose plugin ${plugin.version}`,
+      ].join(", ")
+    );
+  }
+
+  const installPlugin = `install ${TOOLS["docker compose"].product}`;
+
+  const faults = [
+    ...(plugin === null
+      ? [{ fix: installPlugin, why: TOOLS["docker compose"].missing }]
+      : []),
+    ...(plugin?.usable === false
+      ? [
+          {
+            fix: installPlugin,
+            why: `docker's compose plugin is version ${plugin.version}, older than ${OLDEST_COMPOSE}`,
+          },
+        ]
+      : []),
+    ...(daemon ? [] : [{ fix: START_DAEMON, why: DAEMON_DOWN }]),
+  ];
+
+  return notOk(
+    "docker",
+    "fail",
+    faults.map(({ why }) => why).join("; "),
+    `${faults.map(({ fix }) => fix).join("; ")}, ${AGAIN}`
+  );
+};
+
+const attempt = async <Value>(work: () => Promise<Value>) => {
+  try {
+    return { ok: true, value: await work() } as const;
+  } catch (error) {
+    if (error instanceof PaccaError) {
+      return { ok: false, problems: error.problems } as const;
+    }
+
+    throw error;
+  }
+};
+
+const readStack = async ({
+  docker,
+  runner,
+  settings,
+  workspace,
+}: {
+  readonly docker: Check;
+  readonly runner: Runner;
+  readonly settings: DoctorInput["settings"];
+  readonly workspace: WorkspaceLookup;
+}) => {
+  if (workspace.chosen?.state !== "workspace") {
+    return { by: "workspace", kind: "blocked" } as const;
+  }
+
+  if (docker.status === "fail") {
+    return { by: "docker", kind: "blocked" } as const;
+  }
+
+  const { dir } = workspace.chosen;
+
+  const opened = await attempt(async () => {
+    const stack = await openStack({
+      runner,
+      project: settings.composeProject,
+      variant: "doctor",
+      workspace: dir,
+    });
+
+    return { stack, config: await stack.config() };
+  });
+
+  if (!opened.ok) {
+    return { kind: "unreadable", problems: opened.problems } as const;
+  }
+
+  const { config, stack } = opened.value;
+
+  return {
+    kind: "read",
+    need: sessionKeyNeed(config, await stack.sessionKeys()),
+    services: await attempt(async () =>
+      serviceStates(config, await stack.ps(), stack.checkouts)
+    ),
+  } as const;
+};
+
+type StackRead = Awaited<ReturnType<typeof readStack>>;
+
+const are = (items: readonly string[]) =>
+  `${listOf(items)} ${items.length === 1 ? "is" : "are"}`;
+
+const SESSION_KEY_TOOLS = [
+  "openssl",
+  "python3",
+] as const satisfies readonly Program[];
+
+interface FoundTool {
+  readonly found: string | null;
+  readonly name: Program;
+}
+
+const keyToolsCheck = (tools: readonly FoundTool[], stack: StackRead) => {
+  const id = "session-key-tools";
+
+  const missing = tools.flatMap(({ found, name }) =>
+    found === null ? [name] : []
+  );
+
+  if (missing.length === 0) {
+    return ok(
+      id,
+      listOf(tools.map(({ found, name }) => `${name} at '${found}'`))
+    );
+  }
+
+  const absent = `${are(missing)} not on PATH`;
+
+  const [them, theyAre] =
+    missing.length === 1 ? ["it", "it is"] : ["them", "they are"];
+
+  if (stack.kind !== "read") {
+    return {
+      id,
+      fix: followFix(stack.kind === "blocked" ? stack.by : "stack"),
+      status: "skip",
+      summary: `${absent}, and whether the session key script will run is unknown until the compose config reads`,
+    } satisfies Check;
+  }
+
+  const { need } = stack;
+
+  if (need.kind === "not-read") {
+    return ok(
+      id,
+      `${absent}, but ${theyAre} not needed now: the compose config reads no session key file`
+    );
+  }
+
+  if (need.kind === "present") {
+    return ok(
+      id,
+      `${absent}, but ${theyAre} not needed now: both session key files exist`
+    );
+  }
+
+  const files = need.missing.map((file) => `'${file}'`);
+
+  return notOk(
+    id,
+    "fail",
+    `${absent}; ${are(files)} missing, so \`up\` will run the session key script, which needs ${them}`,
+    `install ${listOf(missing.map((name) => TOOLS[name].product))}, ${AGAIN}`
+  );
+};
+
+const isNoCheckout = ([first, ...rest]: Problems) =>
+  rest.length === 0 &&
+  first.code === "PACCA_COMPOSE_UNREADABLE" &&
+  first.reason.kind === "no-checkout";
+
+const stackCheck = (stack: StackRead) => {
+  if (stack.kind === "blocked") {
+    return {
+      fix: followFix(stack.by),
+      id: "stack",
+      status: "skip",
+      summary: `skipped, because the '${stack.by}' check failed`,
+    } satisfies Check;
+  }
+
+  if (stack.kind === "unreadable") {
+    return explained(
+      "stack",
+      isNoCheckout(stack.problems) ? "skip" : "fail",
+      stack.problems
+    );
+  }
+
+  if (!stack.services.ok) {
+    return explained("stack", "fail", stack.services.problems);
+  }
+
+  const verdict = verdictOf(stack.services.value);
+
+  if (verdict.kind === "up") {
+    return ok("stack", "the compose file reads, and the stack is up");
+  }
+
+  if (verdict.kind === "not-running") {
+    return ok("stack", "the compose file reads, and the stack is not running");
+  }
+
+  return notOk(
+    "stack",
+    "warn",
+    `the compose file reads, but the stack is not up: ${listOf(verdict.reasons)}`,
+    `see why with \`pacca logs ${verdict.names.join(" ")}\``
+  );
+};
+
 const settingsCheck = (
   tolerated: readonly Problem<Tolerable>[],
   configExists: boolean
@@ -65,14 +313,7 @@ const settingsCheck = (
     );
   }
 
-  const explained = tolerated.map((problem) => explain(problem));
-
-  return notOk(
-    "settings",
-    "fail",
-    explained.map(({ why }) => why).join("; "),
-    [...new Set(explained.map(({ fix }) => fix))].join("; ")
-  );
+  return explained("settings", "fail", tolerated);
 };
 
 const configCheck = ({ exists, file }: DoctorInput["config"]) =>
@@ -132,6 +373,7 @@ const workspaceCheck = async ({ chosen, cwd }: WorkspaceLookup) => {
 interface DoctorInput {
   readonly config: { readonly exists: boolean; readonly file: string };
   readonly runner: Runner;
+  readonly settings: { readonly composeProject: string };
   readonly tolerated: readonly Problem<Tolerable>[];
   readonly workspace: WorkspaceLookup;
 }
@@ -139,14 +381,33 @@ interface DoctorInput {
 export const doctor = async ({
   config,
   runner,
+  settings,
   tolerated,
   workspace,
 }: DoctorInput) => {
+  const git = await gitCheck(runner, workspace.cwd);
+
+  const docker = dockerCheck(
+    await readDocker(runner, { cwd: workspace.cwd, variant: "doctor" })
+  );
+
+  const tools = await Promise.all(
+    SESSION_KEY_TOOLS.map(async (name) => ({
+      name,
+      found: await runner.find(name),
+    }))
+  );
+
+  const stack = await readStack({ docker, runner, settings, workspace });
+
   const checks = [
-    await gitCheck(runner, workspace.cwd),
+    git,
+    docker,
+    keyToolsCheck(tools, stack),
     settingsCheck(tolerated, config.exists),
     configCheck(config),
     await workspaceCheck(workspace),
+    stackCheck(stack),
   ];
 
   const [first, ...rest] = checks.flatMap(({ id, status }) =>

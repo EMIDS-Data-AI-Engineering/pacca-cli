@@ -1,6 +1,7 @@
 # The docker stub (test/fixture/bin/docker) prints this stack's config itself.
-# It reads this file only for the variables it uses, and PACCA_TEST_DOCKER_PORTS
-# gives services their host ports, so no test asks a real server.
+# It reads this file only for the variables it uses and the env files it names,
+# and PACCA_TEST_DOCKER_PORTS gives services their host ports, so no test asks a
+# real server.
 services:
   backend:
     build: ${PACCA_CORTEX_API_DIR:-../pacca-cortex-api}

@@ -4,7 +4,14 @@ import type { RepoName } from "./repos.ts";
 
 type Result<Published extends Json> = Published;
 
-export type CheckId = "config" | "git" | "settings" | "workspace";
+export type CheckId =
+  | "config"
+  | "docker"
+  | "git"
+  | "session-key-tools"
+  | "settings"
+  | "stack"
+  | "workspace";
 
 export type CheckStatus = "fail" | "ok" | "skip" | "warn";
 

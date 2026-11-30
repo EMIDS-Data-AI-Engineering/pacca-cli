@@ -15,7 +15,7 @@ import type {
   SettingReason,
 } from "../domain/problems.ts";
 import { REPOS, shortName } from "../domain/repos.ts";
-import { TOOLS } from "../domain/tools.ts";
+import { DAEMON_DOWN, START_DAEMON, TOOLS } from "../domain/tools.ts";
 import { WORKSPACE_SOURCE } from "../domain/workspace.ts";
 
 const REPO_LIST = listOf(REPOS.map((name) => shortName(name)));
@@ -183,10 +183,8 @@ export const ENTRIES: Entries = {
   },
   PACCA_DOCKER_DAEMON_DOWN: {
     example: { code: "PACCA_DOCKER_DAEMON_DOWN", variant: "ps" },
-    fix: ({ variant }) =>
-      `start Docker Desktop or the docker daemon (\`sudo service docker start\`), or join the docker group, ${again(variant)}`,
-    why: ({ variant }) =>
-      `docker's daemon does not answer \`docker info\`, and \`pacca ${variant}\` needs it`,
+    fix: ({ variant }) => `${START_DAEMON}, ${again(variant)}`,
+    why: ({ variant }) => `${DAEMON_DOWN}, and \`pacca ${variant}\` needs it`,
   },
   PACCA_DOCTOR_FAILED: {
     example: { checks: ["settings", "workspace"], code: "PACCA_DOCTOR_FAILED" },

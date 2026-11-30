@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { expect, inject, onTestFinished } from "vite-plus/test";
 
 import { TEST_ORG } from "../fixture/build.ts";
-import { FIXTURE_BIN, REAL_GIT } from "./programs.ts";
+import { FIXTURE_BIN, onPath, REAL_GIT } from "./programs.ts";
 import { REPO_NAMES } from "./repos.ts";
 
 export const MAIN = fileURLToPath(
@@ -82,6 +82,47 @@ export const binWith = (
   for (const [name, script] of Object.entries(programs)) {
     writeFileSync(path.join(bin, name), `#!/bin/sh\n${script}\n`);
     chmodSync(path.join(bin, name), 0o755);
+  }
+
+  return bin;
+};
+
+const STUB_UTILITIES = [
+  "cat",
+  "dirname",
+  "env",
+  "grep",
+  "mkdir",
+  "rm",
+  "rmdir",
+  "sed",
+  "sleep",
+  "sort",
+];
+
+/**
+ * A PATH directory of links to the docker and git stubs, and to the real
+ * programs the stubs and pacca's checks run, leaving out each one named in
+ * `without`.
+ */
+export const toolsBin = (
+  { root }: Sandbox,
+  without: readonly string[] = []
+) => {
+  const bin = mkdtempSync(path.join(root, "tools-"));
+
+  const programs = [
+    ["docker", path.join(FIXTURE_BIN, "docker")],
+    ["git", path.join(FIXTURE_BIN, "git")],
+    ...["openssl", "python3", ...STUB_UTILITIES].map(
+      (name) => [name, onPath(name)] as const
+    ),
+  ] as const;
+
+  for (const [name, target] of programs) {
+    if (!without.includes(name)) {
+      symlinkSync(target, path.join(bin, name));
+    }
   }
 
   return bin;

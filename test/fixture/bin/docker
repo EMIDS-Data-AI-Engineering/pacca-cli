@@ -8,7 +8,7 @@
 #   PACCA_TEST_DOCKER_STATE     a directory that holds the stack's state between
 #                               calls: `compose up` starts it, `compose down`
 #                               stops it
-#   PACCA_TEST_DOCKER_FAIL      fail one kind of call: version, config, up
+#   PACCA_TEST_DOCKER_FAIL      fail one kind of call: version, config, ps, up
 #   PACCA_TEST_DOCKER_DAEMON    `down` fails every call that needs the daemon
 #   PACCA_TEST_DOCKER_COMPOSE   `missing` makes docker have no compose plugin
 #   PACCA_TEST_DOCKER_COMPOSE_VERSION
@@ -110,7 +110,9 @@ mounted() {
   printf '"volumes":[{"type":"bind","source":%s,"target":"/app","bind":{}}]' "$(json "$(checkout "$1" "$2")")"
 }
 
+# An env file the compose file names, as compose reports it: beside the file.
 env_file() {
+  grep -qF "path: $1" "$file" || return 0
   printf '"env_file":[{"path":%s,"required":false}],' "$(json "$(dirname "$file")/$1")"
 }
 
@@ -149,6 +151,11 @@ row() {
 
 ps() {
   daemon_down && exit 1
+
+  if [ "$PACCA_TEST_DOCKER_FAIL" = "ps" ]; then
+    echo "Error response from daemon: context deadline exceeded" >&2
+    exit 1
+  fi
 
   stack=$(state)
   [ -n "$stack" ] || exit 0

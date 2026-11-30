@@ -16,7 +16,7 @@ const isExecutableFile = (file: string) => {
   return statSync(file).isFile();
 };
 
-const onPath = (program: string) =>
+export const onPath = (program: string) =>
   (process.env.PATH ?? "")
     .split(path.delimiter)
     .filter((dir) => path.isAbsolute(dir) && dir !== FIXTURE_BIN)

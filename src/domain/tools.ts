@@ -5,6 +5,11 @@ const SESSION_KEY =
 
 const INSTALLS = "`install`, for each checkout whose files use it";
 
+export const DAEMON_DOWN = "docker's daemon does not answer `docker info`";
+
+export const START_DAEMON =
+  "start Docker Desktop or the docker daemon (`sudo service docker start`), or join the docker group";
+
 export const TOOLS = {
   git: {
     missing: "git is not on PATH",

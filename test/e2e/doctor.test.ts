@@ -1,8 +1,9 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { dockerCalls } from "../support/calls.ts";
 import {
   binWith,
   GIT_VERSION,
@@ -11,32 +12,53 @@ import {
   makeWorkspaceSandbox,
   pacca,
   problemText,
+  toolsBin,
   writeConfig,
 } from "../support/helpers.ts";
-import type { Sandbox } from "../support/helpers.ts";
-import { FIXTURE_BIN } from "../support/programs.ts";
+import type { Env, Sandbox } from "../support/helpers.ts";
 import { REPO_NAMES } from "../support/repos.ts";
+import { composeFileOf, makeStack, startStack } from "../support/stack.ts";
 
-const UNDER = " ".repeat(13);
+const ORDER = [
+  "git",
+  "docker",
+  "session-key-tools",
+  "settings",
+  "config",
+  "workspace",
+  "stack",
+] as const;
 
-const SETTINGS_OK = "every variable is valid, and nothing is saved";
+type Id = (typeof ORDER)[number];
 
-const GIT_SUMMARY = `git ${GIT_VERSION}, at '${path.join(FIXTURE_BIN, "git")}'`;
+const WIDTH = "session-key-tools".length;
 
-const GIT_OK = `✓ git        ${GIT_SUMMARY}`;
+const AGAIN = "then run `pacca doctor` again";
 
-const GIT_CHECK = { id: "git", status: "ok", summary: GIT_SUMMARY, fix: null };
+const MARKS = { fail: "✗", ok: "✓", skip: "-", warn: "!" } as const;
 
-const DOCTOR_FIX =
-  "follow each failed check's fix, then run `pacca doctor` again";
+interface Check {
+  readonly fix: string | null;
+  readonly id: Id;
+  readonly status: keyof typeof MARKS;
+  readonly summary: string;
+}
 
-const NO_WORKSPACE_FIX =
-  "name a workspace with -C <dir>, or run `pacca setup` inside one to save it";
+const check = (
+  id: Id,
+  status: Check["status"],
+  summary: string,
+  fix: string | null = null
+) => ({ fix, id, status, summary }) satisfies Check;
 
-const NEVER_SYNCED =
-  "is a workspace, but no repository has a checkout, so it was never synced";
+const lineOf = ({ fix, id, status, summary }: Check) => [
+  `${MARKS[status]} ${id.padEnd(WIDTH)}  ${summary}`,
+  ...(fix === null ? [] : [`${" ".repeat(WIDTH + 4)}fix: ${fix}`]),
+];
 
-const text = (...lines: readonly string[]) => [...lines, ""].join("\n");
+const text = (lines: readonly string[]) => [...lines, ""].join("\n");
+
+const at = (bin: string, name: string) => `'${path.join(bin, name)}'`;
 
 const configMissing = ({ configFile }: Sandbox) =>
   `the config file '${configFile}' does not exist, so nothing is saved`;
@@ -44,111 +66,269 @@ const configMissing = ({ configFile }: Sandbox) =>
 const enclosing = ({ cwd }: Sandbox) =>
   `'${cwd}', from the current directory or above,`;
 
-const syncedWorkspace = () => {
-  const sandbox = makeWorkspaceSandbox();
+const EVERY_CHECKOUT = "is a workspace, and every repository has a checkout";
 
-  makeCheckouts(sandbox.cwd);
+const NEVER_SYNCED =
+  "is a workspace, but no repository has a checkout, so it was never synced";
 
-  return sandbox;
+const neverSynced = (found: string) =>
+  lineOf(
+    check("workspace", "warn", `${found} ${NEVER_SYNCED}`, "run `pacca sync`")
+  )[0];
+
+const healthy = (sandbox: Sandbox, bin: string) =>
+  ({
+    config: check("config", "ok", configMissing(sandbox)),
+    docker: check(
+      "docker",
+      "ok",
+      `docker at ${at(bin, "docker")}, server 29.9.3, compose plugin 5.7.1`
+    ),
+    git: check("git", "ok", `git ${GIT_VERSION}, at ${at(bin, "git")}`),
+    "session-key-tools": check(
+      "session-key-tools",
+      "ok",
+      `openssl at ${at(bin, "openssl")} and python3 at ${at(bin, "python3")}`
+    ),
+    settings: check(
+      "settings",
+      "ok",
+      "every variable is valid, and nothing is saved"
+    ),
+    stack: check(
+      "stack",
+      "ok",
+      "the compose file reads, and the stack is not running"
+    ),
+    workspace: check(
+      "workspace",
+      "ok",
+      `${enclosing(sandbox)} ${EVERY_CHECKOUT}`
+    ),
+  }) satisfies Record<Id, Check>;
+
+const checksOf = (
+  sandbox: Sandbox,
+  bin: string,
+  ...changed: readonly Check[]
+) => {
+  const base = healthy(sandbox, bin);
+
+  return ORDER.map((id) => changed.find((one) => one.id === id) ?? base[id]);
 };
+
+const report = (sandbox: Sandbox, bin: string, ...changed: readonly Check[]) =>
+  text(checksOf(sandbox, bin, ...changed).flatMap(lineOf));
+
+const doctorIn = (
+  sandbox: Sandbox,
+  {
+    args = [],
+    cwd = sandbox.cwd,
+    env = {},
+    without = [],
+  }: {
+    readonly args?: readonly string[];
+    readonly cwd?: string;
+    readonly env?: Env;
+    readonly without?: readonly string[];
+  } = {}
+) => {
+  const bin = toolsBin(sandbox, without);
+
+  return {
+    bin,
+    run: pacca(["doctor", ...args], {
+      cwd,
+      sandbox,
+      env: { ...env, PATH: bin },
+    }),
+  };
+};
+
+const parsed = (run: ReturnType<typeof pacca>) => {
+  const stdout: unknown = JSON.parse(run.stdout);
+
+  return { ...run, stdout };
+};
+
+const DOCTOR_FIX = `follow each failed check's fix, ${AGAIN}`;
 
 const doctorFailed = (checks: string) =>
   problemText("PACCA_DOCTOR_FAILED", `the doctor ${checks} failed`, DOCTOR_FIX);
 
+const NO_WORKSPACE_FIX =
+  "name a workspace with -C <dir>, or run `pacca setup` inside one to save it";
+
+const blockedBy = (by: Id) =>
+  check(
+    "stack",
+    "skip",
+    `skipped, because the '${by}' check failed`,
+    `follow the '${by}' check's fix, ${AGAIN}`
+  );
+
+const NO_PLANE_CHECKOUT = check(
+  "stack",
+  "skip",
+  "pacca-control-plane has no checkout, so there is no compose file to read",
+  `run \`pacca sync pacca-control-plane\`, ${AGAIN}`
+);
+
+const NO_DOCKER = check(
+  "docker",
+  "fail",
+  "docker is not on PATH, and `ps`, `logs`, `compose`, `up`, `migrate`, and `down` need it",
+  `install Docker Desktop or Docker Engine, ${AGAIN}`
+);
+
+const keyFile = (sandbox: Sandbox, name: string) =>
+  path.join(path.dirname(composeFileOf(sandbox)), name);
+
+const SIGNING = ".env.session-signing";
+const VERIFY = ".env.session-verify";
+
 describe("pacca doctor", () => {
   it("reports each check in the table's order, and exits 0 when none fails", () => {
-    const sandbox = syncedWorkspace();
+    const sandbox = makeStack();
+    const { bin, run } = doctorIn(sandbox);
 
-    expect(pacca(["doctor"], { sandbox })).toStrictEqual({
+    expect(run).toStrictEqual({
       status: 0,
       stderr: "",
-      stdout: text(
-        GIT_OK,
-        `✓ settings   ${SETTINGS_OK}`,
-        `✓ config     ${configMissing(sandbox)}`,
-        `✓ workspace  ${enclosing(sandbox)} is a workspace, and every repository has a checkout`
-      ),
+      stdout: report(sandbox, bin),
     });
   });
 
+  it("asks docker only questions: its version, its daemon, its plugin, the compose config, and ps", () => {
+    const sandbox = makeStack();
+
+    doctorIn(sandbox);
+
+    const compose = `compose -p pacca-control-plane -f ${composeFileOf(sandbox)}`;
+
+    expect(
+      dockerCalls(sandbox)
+        .map(({ args }) => args.join(" "))
+        .toSorted()
+    ).toStrictEqual(
+      [
+        "compose version",
+        "info",
+        "version --format {{.Server.Version}}",
+        `${compose} config --format json --no-env-resolution`,
+        `${compose} ps --all --format json`,
+      ].toSorted()
+    );
+  });
+
   it("finds the workspace from a subdirectory of it", () => {
-    const sandbox = syncedWorkspace();
+    const sandbox = makeStack();
     const below = path.join(sandbox.cwd, "pacca-cortex-api", "dev", "src");
 
     mkdirSync(below, { recursive: true });
 
-    expect(pacca(["doctor"], { cwd: below, sandbox }).stdout).toContain(
-      `✓ workspace  ${enclosing(sandbox)} is a workspace`
-    );
+    const { bin, run } = doctorIn(sandbox, { cwd: below });
+
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: report(sandbox, bin),
+    });
   });
 
   it("warns about each repository with no checkout, and still exits 0", () => {
-    const sandbox = makeWorkspaceSandbox();
-
-    makeCheckouts(
-      sandbox.cwd,
+    const sandbox = makeStack(
       REPO_NAMES.filter(
         (repo) => repo !== "pacca-cortex-ui" && repo !== "pacca-agent-runner"
       )
     );
 
-    expect(pacca(["doctor"], { sandbox })).toStrictEqual({
+    const { bin, run } = doctorIn(sandbox);
+
+    expect(run).toStrictEqual({
       status: 0,
       stderr: "",
-      stdout: text(
-        GIT_OK,
-        `✓ settings   ${SETTINGS_OK}`,
-        `✓ config     ${configMissing(sandbox)}`,
-        `! workspace  ${enclosing(sandbox)} is a workspace, but 2 repositories have no checkout: pacca-cortex-ui and pacca-agent-runner`,
-        `${UNDER}fix: run \`pacca sync pacca-cortex-ui pacca-agent-runner\``
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "workspace",
+          "warn",
+          `${enclosing(sandbox)} is a workspace, but 2 repositories have no checkout: pacca-cortex-ui and pacca-agent-runner`,
+          "run `pacca sync pacca-cortex-ui pacca-agent-runner`"
+        )
       ),
     });
   });
 
   it("counts a link that leads nowhere as no checkout", () => {
-    const sandbox = syncedWorkspace();
+    const sandbox = makeStack();
 
     rmSync(path.join(sandbox.cwd, "pacca-cortex-ui", "dev"), {
       recursive: true,
     });
 
-    expect(pacca(["doctor"], { sandbox }).stdout).toContain(
-      [
-        `! workspace  ${enclosing(sandbox)} is a workspace, but pacca-cortex-ui has no checkout`,
-        `${UNDER}fix: run \`pacca sync pacca-cortex-ui\``,
-      ].join("\n")
+    const { bin, run } = doctorIn(sandbox);
+
+    expect(run.stdout).toBe(
+      report(
+        sandbox,
+        bin,
+        check(
+          "workspace",
+          "warn",
+          `${enclosing(sandbox)} is a workspace, but pacca-cortex-ui has no checkout`,
+          "run `pacca sync pacca-cortex-ui`"
+        )
+      )
     );
   });
 
-  it("says a workspace with no checkout at all was never synced", () => {
+  it("says a workspace with no checkout at all was never synced, skips the stack, and exits 0", () => {
     const sandbox = makeWorkspaceSandbox();
+    const { bin, run } = doctorIn(sandbox);
 
-    expect(pacca(["doctor"], { sandbox }).stdout).toContain(
-      [
-        `! workspace  ${enclosing(sandbox)} ${NEVER_SYNCED}`,
-        `${UNDER}fix: run \`pacca sync\``,
-      ].join("\n")
-    );
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "workspace",
+          "warn",
+          `${enclosing(sandbox)} ${NEVER_SYNCED}`,
+          "run `pacca sync`"
+        ),
+        NO_PLANE_CHECKOUT
+      ),
+    });
   });
 
-  it("fails the workspace check outside a workspace, and exits 1 with every check reported", () => {
+  it("fails the workspace check outside a workspace, skips the stack, and exits 1 with every check reported", () => {
     const sandbox = makeSandbox();
+    const { bin, run } = doctorIn(sandbox);
 
-    expect(pacca(["doctor"], { sandbox })).toStrictEqual({
+    expect(run).toStrictEqual({
       status: 1,
       stderr: doctorFailed("check 'workspace'"),
-      stdout: text(
-        GIT_OK,
-        `✓ settings   ${SETTINGS_OK}`,
-        `✓ config     ${configMissing(sandbox)}`,
-        `✗ workspace  no workspace at or above '${sandbox.cwd}', and none was given or saved`,
-        `${UNDER}fix: ${NO_WORKSPACE_FIX}`
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "workspace",
+          "fail",
+          `no workspace at or above '${sandbox.cwd}', and none was given or saved`,
+          NO_WORKSPACE_FIX
+        ),
+        blockedBy("workspace")
       ),
     });
   });
 
   it("lists every invalid variable and every problem in the saved config", () => {
-    const sandbox = syncedWorkspace();
+    const sandbox = makeStack();
     const file = `config file '${sandbox.configFile}'`;
 
     writeConfig(
@@ -156,29 +336,32 @@ describe("pacca doctor", () => {
       JSON.stringify({ branch: "a..b", colour: true })
     );
 
-    expect(
-      pacca(["doctor"], {
-        env: { PACCA_BRANCH: "x..y", PACCA_JOBS: "0" },
-        sandbox,
-      })
-    ).toStrictEqual({
+    const { bin, run } = doctorIn(sandbox, {
+      env: { PACCA_BRANCH: "x..y", PACCA_JOBS: "0" },
+    });
+
+    expect(run).toStrictEqual({
       status: 1,
       stderr: doctorFailed("check 'settings'"),
-      stdout: text(
-        GIT_OK,
-        `✗ settings   ${[
-          "variable PACCA_BRANCH 'x..y' is not a valid branch name",
-          "variable PACCA_JOBS '0' is not a whole number from 1 to 32",
-          `${file} has branch "a..b", which is not a valid branch name`,
-          `${file} has an unknown key 'colour', set to true`,
-        ].join("; ")}`,
-        `${UNDER}fix: ${[
-          "set PACCA_BRANCH to a valid branch name, or unset it",
-          "set PACCA_JOBS to a whole number from 1 to 32, or unset it",
-          "fix it, or delete it and run `pacca setup` again",
-        ].join("; ")}`,
-        `✓ config     the config file is '${sandbox.configFile}'`,
-        `✓ workspace  ${enclosing(sandbox)} is a workspace, and every repository has a checkout`
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "settings",
+          "fail",
+          [
+            "variable PACCA_BRANCH 'x..y' is not a valid branch name",
+            "variable PACCA_JOBS '0' is not a whole number from 1 to 32",
+            `${file} has branch "a..b", which is not a valid branch name`,
+            `${file} has an unknown key 'colour', set to true`,
+          ].join("; "),
+          [
+            "set PACCA_BRANCH to a valid branch name, or unset it",
+            "set PACCA_JOBS to a whole number from 1 to 32, or unset it",
+            "fix it, or delete it and run `pacca setup` again",
+          ].join("; ")
+        ),
+        check("config", "ok", `the config file is '${sandbox.configFile}'`)
       ),
     });
   });
@@ -186,15 +369,15 @@ describe("pacca doctor", () => {
   it("answers in JSON with ok: false, PACCA_DOCTOR_FAILED, and every check", () => {
     const sandbox = makeSandbox();
 
-    const { status, stderr, stdout } = pacca(["doctor", "--json"], {
+    const { bin, run } = doctorIn(sandbox, {
+      args: ["--json"],
       env: { PACCA_JOBS: "0" },
-      sandbox,
     });
 
-    const envelope: unknown = JSON.parse(stdout);
-
-    expect({ envelope, status, stderr }).toStrictEqual({
-      envelope: {
+    expect(parsed(run)).toStrictEqual({
+      status: 1,
+      stderr: doctorFailed("checks 'settings' and 'workspace'"),
+      stdout: {
         schemaVersion: 1,
         command: "doctor",
         ok: false,
@@ -206,91 +389,115 @@ describe("pacca doctor", () => {
           },
         ],
         result: {
-          checks: [
-            GIT_CHECK,
-            {
-              id: "settings",
-              status: "fail",
-              summary:
-                "variable PACCA_JOBS '0' is not a whole number from 1 to 32",
-              fix: "set PACCA_JOBS to a whole number from 1 to 32, or unset it",
-            },
-            {
-              id: "config",
-              status: "ok",
-              summary: configMissing(sandbox),
-              fix: null,
-            },
-            {
-              id: "workspace",
-              status: "fail",
-              summary: `no workspace at or above '${sandbox.cwd}', and none was given or saved`,
-              fix: NO_WORKSPACE_FIX,
-            },
-          ],
+          checks: checksOf(
+            sandbox,
+            bin,
+            check(
+              "settings",
+              "fail",
+              "variable PACCA_JOBS '0' is not a whole number from 1 to 32",
+              "set PACCA_JOBS to a whole number from 1 to 32, or unset it"
+            ),
+            check(
+              "workspace",
+              "fail",
+              `no workspace at or above '${sandbox.cwd}', and none was given or saved`,
+              NO_WORKSPACE_FIX
+            ),
+            blockedBy("workspace")
+          ),
         },
       },
-      status: 1,
-      stderr: doctorFailed("checks 'settings' and 'workspace'"),
     });
   });
 
-  it("answers in JSON with ok: true when no check fails", () => {
+  it("answers in JSON with ok: true when no check fails, though some warn or skip", () => {
     const sandbox = makeWorkspaceSandbox();
+    const { bin, run } = doctorIn(sandbox, { args: ["--json"] });
 
-    const { status, stderr, stdout } = pacca(["--json", "doctor"], {
-      sandbox,
-    });
-
-    const envelope: unknown = JSON.parse(stdout);
-
-    expect({ envelope, status, stderr }).toStrictEqual({
-      envelope: {
+    expect(parsed(run)).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: {
         schemaVersion: 1,
         command: "doctor",
         ok: true,
         result: {
-          checks: [
-            GIT_CHECK,
-            {
-              id: "settings",
-              status: "ok",
-              summary: SETTINGS_OK,
-              fix: null,
-            },
-            {
-              id: "config",
-              status: "ok",
-              summary: configMissing(sandbox),
-              fix: null,
-            },
-            {
-              id: "workspace",
-              status: "warn",
-              summary: `${enclosing(sandbox)} ${NEVER_SYNCED}`,
-              fix: "run `pacca sync`",
-            },
-          ],
+          checks: checksOf(
+            sandbox,
+            bin,
+            check(
+              "workspace",
+              "warn",
+              `${enclosing(sandbox)} ${NEVER_SYNCED}`,
+              "run `pacca sync`"
+            ),
+            NO_PLANE_CHECKOUT
+          ),
         },
       },
-      status: 0,
-      stderr: "",
+    });
+  });
+
+  it("reports every check when the config file is invalid and docker is missing", () => {
+    const sandbox = makeStack();
+
+    writeConfig(sandbox.configFile, JSON.stringify({ branch: "a..b" }));
+
+    const { bin, run } = doctorIn(sandbox, {
+      args: ["--json"],
+      without: ["docker"],
+    });
+
+    expect(parsed(run)).toStrictEqual({
+      status: 1,
+      stderr: doctorFailed("checks 'docker' and 'settings'"),
+      stdout: {
+        schemaVersion: 1,
+        command: "doctor",
+        ok: false,
+        errors: [
+          {
+            code: "PACCA_DOCTOR_FAILED",
+            message: "the doctor checks 'docker' and 'settings' failed",
+            fix: DOCTOR_FIX,
+          },
+        ],
+        result: {
+          checks: checksOf(
+            sandbox,
+            bin,
+            NO_DOCKER,
+            check(
+              "settings",
+              "fail",
+              `config file '${sandbox.configFile}' has branch "a..b", which is not a valid branch name`,
+              "fix it, or delete it and run `pacca setup` again"
+            ),
+            check("config", "ok", `the config file is '${sandbox.configFile}'`),
+            blockedBy("docker")
+          ),
+        },
+      },
     });
   });
 
   it("fails the git check when git is not on PATH, and still reports the others", () => {
-    const sandbox = syncedWorkspace();
-    const bin = binWith(sandbox, {});
+    const sandbox = makeStack();
+    const { bin, run } = doctorIn(sandbox, { without: ["git"] });
 
-    expect(pacca(["doctor"], { sandbox, env: { PATH: bin } })).toStrictEqual({
+    expect(run).toStrictEqual({
       status: 1,
       stderr: doctorFailed("check 'git'"),
-      stdout: text(
-        "✗ git        git is not on PATH, and `status`, `sync`, `link`, `install`, `up --sync`, and the half-running hints of `up` need it",
-        `${UNDER}fix: install git, then run \`pacca doctor\` again`,
-        `✓ settings   ${SETTINGS_OK}`,
-        `✓ config     ${configMissing(sandbox)}`,
-        `✓ workspace  ${enclosing(sandbox)} is a workspace, and every repository has a checkout`
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "git",
+          "fail",
+          "git is not on PATH, and `status`, `sync`, `link`, `install`, `up --sync`, and the half-running hints of `up` need it",
+          `install git, ${AGAIN}`
+        )
       ),
     });
   });
@@ -302,26 +509,360 @@ describe("pacca doctor", () => {
       script: "echo 'git version 2.50.1'; echo 'not git' >&2; exit 1",
     },
   ])("fails the git check when the git on PATH $name", ({ script }) => {
-    const sandbox = syncedWorkspace();
+    const sandbox = makeStack();
     const bin = binWith(sandbox, { git: script });
 
     const { status, stderr, stdout } = pacca(["doctor"], {
       sandbox,
-      env: { PATH: bin },
+      env: {
+        PATH: [bin, toolsBin(sandbox, ["git"])].join(path.delimiter),
+      },
     });
 
     expect({
       status,
       stderr,
-      line: stdout.split("\n").slice(0, 2),
+      lines: stdout.split("\n").slice(0, 2),
     }).toStrictEqual({
-      line: [
-        `✗ git        '${path.join(bin, "git")}' is on PATH, but \`git --version\` printed no version`,
-        `${UNDER}fix: reinstall git, then run \`pacca doctor\` again`,
-      ],
+      lines: lineOf(
+        check(
+          "git",
+          "fail",
+          `${at(bin, "git")} is on PATH, but \`git --version\` printed no version`,
+          `reinstall git, ${AGAIN}`
+        )
+      ),
       status: 1,
       stderr: `not git\n${doctorFailed("check 'git'")}`,
     });
+  });
+
+  it("fails the docker check when docker is not on PATH, and skips the stack", () => {
+    const sandbox = makeStack();
+    const { bin, run } = doctorIn(sandbox, { without: ["docker"] });
+
+    expect(run).toStrictEqual({
+      status: 1,
+      stderr: doctorFailed("check 'docker'"),
+      stdout: report(sandbox, bin, NO_DOCKER, blockedBy("docker")),
+    });
+  });
+
+  it.each([
+    {
+      env: { PACCA_TEST_DOCKER_DAEMON: "down" },
+      fix: "start Docker Desktop or the docker daemon (`sudo service docker start`), or join the docker group",
+      name: "the daemon does not answer",
+      summary: "docker's daemon does not answer `docker info`",
+    },
+    {
+      env: { PACCA_TEST_DOCKER_COMPOSE: "missing" },
+      fix: "install the Docker Compose plugin",
+      name: "docker has no compose plugin",
+      summary: "docker has no compose plugin of version 2 or later",
+    },
+    {
+      env: { PACCA_TEST_DOCKER_COMPOSE_VERSION: "1.29.2" },
+      fix: "install the Docker Compose plugin",
+      name: "the compose plugin is version 1",
+      summary: "docker's compose plugin is version 1.29.2, older than 2",
+    },
+    {
+      env: {
+        PACCA_TEST_DOCKER_COMPOSE: "missing",
+        PACCA_TEST_DOCKER_DAEMON: "down",
+      },
+      fix: "install the Docker Compose plugin; start Docker Desktop or the docker daemon (`sudo service docker start`), or join the docker group",
+      name: "the plugin is missing and the daemon does not answer",
+      summary:
+        "docker has no compose plugin of version 2 or later; docker's daemon does not answer `docker info`",
+    },
+  ])(
+    "fails the docker check with each fault when $name, and skips the stack",
+    ({ env, fix, summary }) => {
+      const sandbox = makeStack();
+      const { bin, run } = doctorIn(sandbox, { env });
+
+      expect(run).toStrictEqual({
+        status: 1,
+        stderr: doctorFailed("check 'docker'"),
+        stdout: report(
+          sandbox,
+          bin,
+          check("docker", "fail", summary, `${fix}, ${AGAIN}`),
+          blockedBy("docker")
+        ),
+      });
+    }
+  );
+
+  it("reports the stack up when every service is", () => {
+    const sandbox = makeStack();
+
+    startStack(sandbox);
+
+    const { bin, run } = doctorIn(sandbox);
+
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: report(
+        sandbox,
+        bin,
+        check("stack", "ok", "the compose file reads, and the stack is up")
+      ),
+    });
+  });
+
+  it("warns when the stack is not up, naming each service and its logs, and still exits 0", () => {
+    const sandbox = makeStack();
+
+    startStack(sandbox, { PACCA_TEST_DOCKER_FAIL: "up" });
+
+    const { bin, run } = doctorIn(sandbox);
+
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "stack",
+          "warn",
+          "the compose file reads, but the stack is not up: backend keeps restarting (exit status 1)",
+          "see why with `pacca logs backend`"
+        )
+      ),
+    });
+  });
+
+  it("fails the stack check with compose's own words when compose cannot read the file", () => {
+    const sandbox = makeStack();
+
+    const { bin, run } = doctorIn(sandbox, {
+      env: { PACCA_TEST_DOCKER_FAIL: "config" },
+    });
+
+    expect(run).toStrictEqual({
+      status: 1,
+      stderr: `yaml: line 3: mapping values are not allowed in this context\n${doctorFailed("check 'stack'")}`,
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "stack",
+          "fail",
+          `compose cannot read '${composeFileOf(sandbox)}': \`docker compose config\` exited with status 1`,
+          `fix the compose file as compose's message above says, ${AGAIN}`
+        )
+      ),
+    });
+  });
+
+  it("fails the stack check when pacca-control-plane's checkout has no compose file", () => {
+    const sandbox = makeWorkspaceSandbox();
+
+    makeCheckouts(sandbox.cwd);
+
+    const { bin, run } = doctorIn(sandbox);
+
+    expect(run).toStrictEqual({
+      status: 1,
+      stderr: doctorFailed("check 'stack'"),
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "stack",
+          "fail",
+          `pacca-control-plane's checkout has no compose file '${composeFileOf(sandbox)}'`,
+          `link pacca-control-plane to a branch whose checkout has docker-compose.yml with \`pacca link pacca-control-plane <branch>\`, ${AGAIN}`
+        )
+      ),
+    });
+  });
+
+  it("fails the stack check with compose's own words when compose ps fails", () => {
+    const sandbox = makeStack();
+
+    const { bin, run } = doctorIn(sandbox, {
+      env: { PACCA_TEST_DOCKER_FAIL: "ps" },
+    });
+
+    expect(run).toStrictEqual({
+      status: 1,
+      stderr: `Error response from daemon: context deadline exceeded\n${doctorFailed("check 'stack'")}`,
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "stack",
+          "fail",
+          "`docker compose ps --all --format json` exited with status 1: Error response from daemon: context deadline exceeded",
+          `fix what compose reports above, ${AGAIN}`
+        )
+      ),
+    });
+  });
+
+  it("fails the session-key-tools check when a tool is missing and so are the session key files", () => {
+    const sandbox = makeStack();
+    const { bin, run } = doctorIn(sandbox, { without: ["openssl"] });
+    const files = `'${keyFile(sandbox, SIGNING)}' and '${keyFile(sandbox, VERIFY)}'`;
+
+    expect(run).toStrictEqual({
+      status: 1,
+      stderr: doctorFailed("check 'session-key-tools'"),
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "session-key-tools",
+          "fail",
+          `openssl is not on PATH; ${files} are missing, so \`up\` will run the session key script, which needs it`,
+          `install openssl, ${AGAIN}`
+        )
+      ),
+    });
+  });
+
+  it("fails the session-key-tools check, naming both tools, when half the session key is missing", () => {
+    const sandbox = makeStack();
+
+    writeFileSync(keyFile(sandbox, SIGNING), "");
+
+    const { bin, run } = doctorIn(sandbox, {
+      without: ["openssl", "python3"],
+    });
+
+    expect(run.stdout).toBe(
+      report(
+        sandbox,
+        bin,
+        check(
+          "session-key-tools",
+          "fail",
+          `openssl and python3 are not on PATH; '${keyFile(sandbox, VERIFY)}' is missing, so \`up\` will run the session key script, which needs them`,
+          `install openssl and python3, ${AGAIN}`
+        )
+      )
+    );
+  });
+
+  it("passes the session-key-tools check without the tools when both session key files exist", () => {
+    const sandbox = makeStack();
+
+    writeFileSync(keyFile(sandbox, SIGNING), "");
+    writeFileSync(keyFile(sandbox, VERIFY), "");
+
+    const { bin, run } = doctorIn(sandbox, { without: ["python3"] });
+
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "session-key-tools",
+          "ok",
+          "python3 is not on PATH, but it is not needed now: both session key files exist"
+        )
+      ),
+    });
+  });
+
+  it("passes the session-key-tools check without the tools when the compose config reads no session key", () => {
+    const sandbox = makeStack();
+    const file = composeFileOf(sandbox);
+
+    writeFileSync(
+      file,
+      readFileSync(file, "utf-8").replaceAll(
+        / {4}env_file:\n {6}- path: \S+\n {8}required: false\n/gu,
+        ""
+      )
+    );
+
+    const { bin, run } = doctorIn(sandbox, {
+      without: ["openssl", "python3"],
+    });
+
+    expect(run).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: report(
+        sandbox,
+        bin,
+        check(
+          "session-key-tools",
+          "ok",
+          "openssl and python3 are not on PATH, but they are not needed now: the compose config reads no session key file"
+        )
+      ),
+    });
+  });
+
+  it("skips the session-key-tools check when a tool is missing and the compose config cannot be read", () => {
+    const sandbox = makeStack();
+
+    const { run } = doctorIn(sandbox, {
+      env: { PACCA_TEST_DOCKER_FAIL: "config" },
+      without: ["openssl"],
+    });
+
+    expect({
+      status: run.status,
+      lines: run.stdout.split("\n").slice(2, 4),
+    }).toStrictEqual({
+      lines: lineOf(
+        check(
+          "session-key-tools",
+          "skip",
+          "openssl is not on PATH, and whether the session key script will run is unknown until the compose config reads",
+          `follow the 'stack' check's fix, ${AGAIN}`
+        )
+      ),
+      status: 1,
+    });
+  });
+
+  it("skips the session-key-tools check, pointing at the docker check, when a tool and docker are both missing", () => {
+    const sandbox = makeStack();
+
+    const { run } = doctorIn(sandbox, { without: ["docker", "python3"] });
+
+    expect(run.stdout.split("\n").slice(3, 5)).toStrictEqual(
+      lineOf(
+        check(
+          "session-key-tools",
+          "skip",
+          "python3 is not on PATH, and whether the session key script will run is unknown until the compose config reads",
+          `follow the 'docker' check's fix, ${AGAIN}`
+        )
+      )
+    );
+  });
+
+  it("counts a directory where a session key file belongs as a missing key", () => {
+    const sandbox = makeStack();
+
+    mkdirSync(keyFile(sandbox, SIGNING));
+    writeFileSync(keyFile(sandbox, VERIFY), "");
+
+    const { run } = doctorIn(sandbox, { without: ["openssl"] });
+
+    expect(run.stdout.split("\n").slice(2, 4)).toStrictEqual(
+      lineOf(
+        check(
+          "session-key-tools",
+          "fail",
+          `openssl is not on PATH; '${keyFile(sandbox, SIGNING)}' is missing, so \`up\` will run the session key script, which needs it`,
+          `install openssl, ${AGAIN}`
+        )
+      )
+    );
   });
 
   it("takes -C, then PACCA_WORKSPACE, then the enclosing workspace, then the saved one", () => {
@@ -365,10 +906,10 @@ describe("pacca doctor", () => {
       workspaceLine([], below, null),
       workspaceLine([], sandbox.home, null),
     ]).toStrictEqual([
-      `! workspace  '${named.flag}', from -C, ${NEVER_SYNCED}`,
-      `! workspace  '${named.variable}', from PACCA_WORKSPACE, ${NEVER_SYNCED}`,
-      `! workspace  ${enclosing(sandbox)} ${NEVER_SYNCED}`,
-      `! workspace  '${named.saved}', from the saved config, ${NEVER_SYNCED}`,
+      neverSynced(`'${named.flag}', from -C,`),
+      neverSynced(`'${named.variable}', from PACCA_WORKSPACE,`),
+      neverSynced(enclosing(sandbox)),
+      neverSynced(`'${named.saved}', from the saved config,`),
     ]);
   });
 });
