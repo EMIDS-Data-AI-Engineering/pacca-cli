@@ -79,7 +79,7 @@ const AS_STATUS = { variant: "status" } as const;
 const lettersOf = (text: string) => text.split("").toSorted().join("");
 
 const GIT_MISSING = [
-  { code: "PACCA_TOOL_MISSING", tool: "git", variant: "status" },
+  { code: "PACCA_TOOL_MISSING", repos: [], tool: "git", variant: "status" },
 ];
 
 describe(createRunner, () => {

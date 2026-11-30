@@ -10,6 +10,9 @@ export type Env = Readonly<Record<string, string | undefined>>;
 
 export const DEFAULT_JOBS = { fetch: 8, install: 3 } as const;
 
+/** How many repositories a local read, such as `status`, reads at once. */
+export const LOCAL_READS = 8;
+
 export const VARIABLES = {
   PACCA_WORKSPACE: { default: "none", meaning: "the workspace, after -C" },
   PACCA_BRANCH: { default: "dev", meaning: "the branch to run" },

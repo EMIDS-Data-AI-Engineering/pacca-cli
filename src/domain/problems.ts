@@ -1,6 +1,7 @@
 import type { Branch } from "./branch.ts";
 import type { Variant } from "./commands.ts";
 import type { ExitStatus } from "./exit.ts";
+import type { InstallKind, OutputDir, TomlFault } from "./recipes.ts";
 import type { RepoName } from "./repos.ts";
 import type { CheckId } from "./results.ts";
 import type { Tool } from "./tools.ts";
@@ -132,6 +133,19 @@ export type ServiceReason<Kind extends ServiceReasonKind = ServiceReasonKind> =
     readonly [K in Kind]: { readonly kind: K } & ServiceReasonFields[K];
   }[Kind];
 
+interface NotSyncedReasonFields {
+  readonly never: NoFields;
+  readonly some: { readonly repos: readonly [RepoName, ...RepoName[]] };
+}
+
+export type NotSyncedReasonKind = keyof NotSyncedReasonFields;
+
+export type NotSyncedReason<
+  Kind extends NotSyncedReasonKind = NotSyncedReasonKind,
+> = {
+  readonly [K in Kind]: { readonly kind: K } & NotSyncedReasonFields[K];
+}[Kind];
+
 export interface ProblemFields {
   readonly PACCA_BRANCH_MISSING: {
     readonly branch: Branch;
@@ -184,9 +198,24 @@ export interface ProblemFields {
     readonly tries: number;
     readonly variant: Variant;
   };
+  readonly PACCA_INSTALL_FAILED: {
+    readonly command: readonly string[];
+    readonly exit: number | null;
+    readonly kind: InstallKind;
+    readonly repo: RepoName;
+    readonly signal: string | null;
+    readonly tail: readonly string[];
+    readonly variant: Variant;
+  };
   readonly PACCA_INVALID_CONFIG: {
     readonly file: string;
     readonly reason: ConfigReason;
+  };
+  readonly PACCA_INVALID_PYPROJECT: {
+    readonly fault: TomlFault;
+    readonly file: string;
+    readonly repo: RepoName;
+    readonly variant: Variant;
   };
   readonly PACCA_INVALID_SETTING: {
     readonly from: "flag" | "variable";
@@ -215,12 +244,24 @@ export interface ProblemFields {
     readonly repo: RepoName;
     readonly variant: Variant;
   };
+  readonly PACCA_NOT_IGNORED: {
+    readonly checkout: string;
+    readonly dir: OutputDir;
+    readonly repo: RepoName;
+    readonly variant: Variant;
+  };
+  readonly PACCA_NOT_SYNCED: {
+    readonly reason: NotSyncedReason;
+    readonly variant: Variant;
+    readonly workspace: string;
+  };
   readonly PACCA_NO_WORKSPACE: {
     readonly chosen: WorkspaceChoice | null;
     readonly cwd: string;
     readonly mayMake: boolean;
   };
   readonly PACCA_TOOL_MISSING: {
+    readonly repos: readonly RepoName[];
     readonly tool: Tool;
     readonly variant: Variant;
   };
@@ -263,12 +304,16 @@ export const EXIT_STATUS_BY_CODE = {
   PACCA_DOCTOR_FAILED: 1,
   PACCA_GIT_FAILED: 1,
   PACCA_GIT_NETWORK_FAILED: 1,
+  PACCA_INSTALL_FAILED: 1,
   PACCA_INVALID_CONFIG: 2,
+  PACCA_INVALID_PYPROJECT: 1,
   PACCA_INVALID_SETTING: 2,
   PACCA_LINK_BLOCKED: 1,
   PACCA_LOCK_HELD: 75,
   PACCA_LOCK_UNUSABLE: 1,
   PACCA_NO_CHECKOUT: 1,
+  PACCA_NOT_IGNORED: 1,
+  PACCA_NOT_SYNCED: 1,
   PACCA_NO_WORKSPACE: 2,
   PACCA_TOOL_MISSING: 1,
   PACCA_UNEXPECTED: 1,
@@ -292,3 +337,19 @@ export class PaccaError extends Error {
 
 export const exitStatusOf = (problems: Problems) =>
   Math.max(...problems.map(({ code }) => EXIT_STATUS_BY_CODE[code]));
+
+/**
+ * Gives a read's value, or the problems of the `PaccaError` it threw, so that
+ * reads run side by side can each report theirs. Any other error goes on.
+ */
+export const settled = async <Value>(read: Promise<Value>) => {
+  try {
+    return { value: await read } as const;
+  } catch (error) {
+    if (error instanceof PaccaError) {
+      return { problems: error.problems } as const;
+    }
+
+    throw error;
+  }
+};

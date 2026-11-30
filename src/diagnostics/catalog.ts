@@ -2,7 +2,7 @@ import { defineDiagnostics } from "nostics";
 import type { Diagnostic } from "nostics";
 
 import { BranchSchema } from "../domain/branch.ts";
-import { choiceOf, listOf, shellCommand } from "../domain/format.ts";
+import { choiceOf, endingOf, listOf, shellCommand } from "../domain/format.ts";
 import { gitWords } from "../domain/git-words.ts";
 import type {
   BranchMissingReason,
@@ -11,6 +11,7 @@ import type {
   CloneUnusableReason,
   LockUnusableReason,
   MakeWorkspaceReason,
+  NotSyncedReason,
   ComposeReason,
   ComposeReasonKind,
   ConfigReason,
@@ -69,17 +70,6 @@ const CONFIG_WHY: ConfigWhy = {
 
 const configWhy = <Kind extends ConfigReasonKind>(reason: ConfigReason<Kind>) =>
   CONFIG_WHY[reason.kind](reason);
-
-const endingOf = ({
-  exit,
-  signal,
-}: {
-  readonly exit: number | null;
-  readonly signal: string | null;
-}) =>
-  exit === null
-    ? `was stopped by ${signal ?? "a signal"}`
-    : `exited with status ${exit}`;
 
 const withoutFullStop = (text: string) =>
   text.slice(0, text.split("").findLastIndex((char) => char !== ".") + 1);
@@ -216,6 +206,9 @@ const servicesFix = (services: readonly string[]) =>
     : `name one of the compose file's services: ${listOf(services)}`;
 
 const again = (variant: string) => `then run \`pacca ${variant}\` again`;
+
+const unsyncedRepos = (reason: NotSyncedReason) =>
+  reason.kind === "never" ? [] : reason.repos;
 
 const didYouMean = (closest: string | null, rest: string) =>
   closest === null
@@ -408,6 +401,24 @@ export const ENTRIES: Entries = {
     why: (fields) =>
       `${fields.repo}: \`${shellCommand(["git", ...fields.args])}\` in '${fields.dir}' ${endingOf(fields)}${triesOf(fields.tries)}: ${gitWords(fields.tail)}`,
   },
+  PACCA_INSTALL_FAILED: {
+    example: {
+      code: "PACCA_INSTALL_FAILED",
+      command: ["npm", "ci"],
+      exit: 1,
+      kind: "node",
+      repo: "pacca-cortex-ui",
+      signal: null,
+      tail: [
+        "npm error `npm ci` can only install packages when your package.json and package-lock.json are in sync.",
+      ],
+      variant: "install",
+    },
+    fix: ({ command, repo, variant }) =>
+      `fix what ${command[0] ?? "the tool"} reported above for ${repo}, then run \`pacca ${variant} ${repo}\``,
+    why: (fields) =>
+      `${fields.repo}: \`${shellCommand(fields.command)}\` ${endingOf(fields)}${lastWords(fields.tail)}`,
+  },
   PACCA_INVALID_CONFIG: {
     example: {
       code: "PACCA_INVALID_CONFIG",
@@ -421,6 +432,19 @@ export const ENTRIES: Entries = {
     },
     fix: () => "fix it, or delete it and run `pacca setup` again",
     why: ({ file, reason }) => `config file '${file}' ${configWhy(reason)}`,
+  },
+  PACCA_INVALID_PYPROJECT: {
+    example: {
+      code: "PACCA_INVALID_PYPROJECT",
+      fault: { column: 9, detail: "illegal character in key", line: 1 },
+      file: "/home/you/pacca/pacca-requirements/dev/pyproject.toml",
+      repo: "pacca-requirements",
+      variant: "install",
+    },
+    fix: ({ file, repo, variant }) =>
+      `fix '${file}', then run \`pacca ${variant} ${repo}\``,
+    why: ({ fault, file, repo }) =>
+      `${repo}: '${file}' is not valid TOML: ${fault.detail}, at line ${fault.line}, column ${fault.column}`,
   },
   PACCA_INVALID_SETTING: {
     example: {
@@ -504,6 +528,33 @@ export const ENTRIES: Entries = {
         : `run \`${syncUsing(repo, branch)}\`, which ${SYNC_DOES[reason.kind]} and links it`,
     why: (fields) => checkoutWhy(fields, fields.reason),
   },
+  PACCA_NOT_IGNORED: {
+    example: {
+      checkout: "/home/you/pacca/pacca-cortex-ui/dev",
+      code: "PACCA_NOT_IGNORED",
+      dir: "node_modules",
+      repo: "pacca-cortex-ui",
+      variant: "install",
+    },
+    fix: ({ checkout, dir, repo, variant }) =>
+      `add \`${dir}/\` to the .gitignore in '${checkout}', or to git's info/exclude file, then run \`pacca ${variant} ${repo}\``,
+    why: ({ checkout, dir, repo }) =>
+      `${repo}: git does not ignore ${dir}/ in '${checkout}', so installing there would leave untracked files`,
+  },
+  PACCA_NOT_SYNCED: {
+    example: {
+      code: "PACCA_NOT_SYNCED",
+      reason: { kind: "some", repos: ["pacca-cortex-api"] },
+      variant: "install",
+      workspace: "/home/you/pacca",
+    },
+    fix: ({ reason, variant }) =>
+      `run \`${shellCommand(["pacca", "sync", ...unsyncedRepos(reason)])}\`, ${again(variant)}`,
+    why: ({ reason, workspace }) =>
+      reason.kind === "never"
+        ? `no repository in the workspace '${workspace}' has a checkout, so it was never synced`
+        : `${listOf(reason.repos)} ${reason.repos.length === 1 ? "has" : "have"} no checkout in the workspace '${workspace}'`,
+  },
   PACCA_NO_WORKSPACE: {
     example: {
       chosen: { dir: "/home/you/pacca", from: "flag", state: "other" },
@@ -528,11 +579,21 @@ export const ENTRIES: Entries = {
     },
   },
   PACCA_TOOL_MISSING: {
-    example: { code: "PACCA_TOOL_MISSING", tool: "git", variant: "status" },
-    fix: ({ tool, variant }) =>
-      `install ${TOOLS[tool].product}, ${again(variant)}`,
-    why: ({ tool, variant }) =>
-      `${TOOLS[tool].missing}, and \`pacca ${variant}\` needs it`,
+    example: {
+      code: "PACCA_TOOL_MISSING",
+      repos: [],
+      tool: "git",
+      variant: "status",
+    },
+    fix: ({ repos, tool, variant }) =>
+      repos.length === 0
+        ? `install ${TOOLS[tool].product}, ${again(variant)}`
+        : `install ${TOOLS[tool].product}, then run \`pacca ${variant} ${repos.join(" ")}\``,
+    why: ({ repos, tool, variant }) => {
+      const needs = `${TOOLS[tool].missing}, and \`pacca ${variant}\` needs it`;
+
+      return repos.length === 0 ? needs : `${needs} for ${listOf(repos)}`;
+    },
   },
   PACCA_UNEXPECTED: {
     example: {

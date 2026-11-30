@@ -368,7 +368,7 @@ export const syncRepos = async (
 
   if (found === null) {
     throw new PaccaError([
-      { code: "PACCA_TOOL_MISSING", tool: "git", variant: VARIANT },
+      { code: "PACCA_TOOL_MISSING", repos: [], tool: "git", variant: VARIANT },
     ]);
   }
 

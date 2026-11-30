@@ -4,27 +4,14 @@ import type { Runner } from "../adapters/run.ts";
 import { workspaceFlag } from "../adapters/workspace.ts";
 import type { Branch } from "../domain/branch.ts";
 import { halfRunning } from "../domain/half-running.ts";
-import { PaccaError } from "../domain/problems.ts";
+import { settled } from "../domain/problems.ts";
 import { REPOS } from "../domain/repos.ts";
 import type { RepoName } from "../domain/repos.ts";
 import type { StatusResult } from "../domain/results.ts";
+import { LOCAL_READS } from "../domain/settings.ts";
 import { workspaceDir } from "../domain/workspace.ts";
 import type { WorkspaceLookup } from "../domain/workspace.ts";
 import { mapInPool } from "../utils/pool.ts";
-
-const LOCAL_READS = 8;
-
-const settled = async <Value>(read: Promise<Value>) => {
-  try {
-    return { value: await read } as const;
-  } catch (error) {
-    if (error instanceof PaccaError) {
-      return { problems: error.problems } as const;
-    }
-
-    throw error;
-  }
-};
 
 interface StatusInput {
   readonly config: {

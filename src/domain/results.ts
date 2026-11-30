@@ -1,5 +1,6 @@
 import type { Branch } from "./branch.ts";
 import type { Json } from "./envelope.ts";
+import type { InstallKind, InstallTool, OutputDir } from "./recipes.ts";
 import type { RepoName } from "./repos.ts";
 
 type Result<Published extends Json> = Published;
@@ -143,3 +144,37 @@ export type SyncResult = Result<{
   readonly repos: readonly SyncRow[];
   readonly left: readonly LeftRepo[];
 }>;
+
+export type InstallEntry = Result<
+  {
+    readonly kind: InstallKind;
+    readonly tool: InstallTool;
+  } & (
+    | { readonly outcome: "current"; readonly ms: null; readonly reason: null }
+    | {
+        readonly outcome: "failed" | "kept" | "toolMissing";
+        readonly ms: null;
+        readonly reason: string;
+      }
+    | {
+        readonly outcome: "installed";
+        readonly ms: number;
+        readonly reason: null;
+      }
+  )
+>;
+
+export type InstallRow = Result<{
+  readonly repo: RepoName;
+  readonly installs: readonly InstallEntry[];
+}>;
+
+export type InstallResult = Result<{ readonly repos: readonly InstallRow[] }>;
+
+export type RemoveRow = Result<{
+  readonly repo: RepoName;
+  readonly removed: readonly OutputDir[];
+  readonly kept: readonly OutputDir[];
+}>;
+
+export type RemoveResult = Result<{ readonly repos: readonly RemoveRow[] }>;

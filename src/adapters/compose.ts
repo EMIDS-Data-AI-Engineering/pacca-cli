@@ -89,7 +89,12 @@ export const openStack = async ({
 
     if (plugin?.usable !== true) {
       return new PaccaError([
-        { variant, code: "PACCA_TOOL_MISSING", tool: "docker compose" },
+        {
+          variant,
+          code: "PACCA_TOOL_MISSING",
+          repos: [],
+          tool: "docker compose",
+        },
       ]);
     }
 

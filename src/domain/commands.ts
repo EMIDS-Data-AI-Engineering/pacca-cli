@@ -18,7 +18,11 @@ export const COMMAND_NAMES = [
 
 export type CommandName = (typeof COMMAND_NAMES)[number];
 
-export type Variant = CommandName | "setup --remove" | "up --sync";
+export type Variant =
+  | CommandName
+  | "install --remove"
+  | "setup --remove"
+  | "up --sync";
 
 export type Tolerable = Extract<
   ProblemCode,
@@ -54,6 +58,7 @@ export const NEEDS = {
   doctor: ANYWHERE,
   down: CHANGES,
   install: CHANGES,
+  "install --remove": CHANGES,
   link: CHANGES,
   logs: READS,
   migrate: CHANGES,

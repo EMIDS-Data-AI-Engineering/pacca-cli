@@ -56,3 +56,15 @@ export const alignRows = <Row>(
       .trimEnd(),
   }));
 };
+
+/** How a child ended, as `exited with status 1` or `was stopped by SIGTERM`. */
+export const endingOf = ({
+  exit,
+  signal,
+}: {
+  readonly exit: number | null;
+  readonly signal: string | null;
+}) =>
+  exit === null
+    ? `was stopped by ${signal ?? "a signal"}`
+    : `exited with status ${exit}`;

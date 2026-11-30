@@ -112,6 +112,18 @@ Example:
 ╰▶ fix: check the network, and that git can reach origin with your credentials, then run `pacca sync` again
 ```
 
+## PACCA_INSTALL_FAILED
+
+- Why: pacca-cortex-ui: `npm ci` exited with status 1: npm error `npm ci` can only install packages when your package.json and package-lock.json are in sync
+- Fix: fix what npm reported above for pacca-cortex-ui, then run `pacca install pacca-cortex-ui`
+
+Example:
+
+```text
+[PACCA_INSTALL_FAILED] pacca-cortex-ui: `npm ci` exited with status 1: npm error `npm ci` can only install packages when your package.json and package-lock.json are in sync
+╰▶ fix: fix what npm reported above for pacca-cortex-ui, then run `pacca install pacca-cortex-ui`
+```
+
 ## PACCA_INVALID_CONFIG
 
 - Why: config file '/home/you/.config/pacca/config.json' has branch "feature/", which is not a valid branch name
@@ -122,6 +134,18 @@ Example:
 ```text
 [PACCA_INVALID_CONFIG] config file '/home/you/.config/pacca/config.json' has branch "feature/", which is not a valid branch name
 ╰▶ fix: fix it, or delete it and run `pacca setup` again
+```
+
+## PACCA_INVALID_PYPROJECT
+
+- Why: pacca-requirements: '/home/you/pacca/pacca-requirements/dev/pyproject.toml' is not valid TOML: illegal character in key, at line 1, column 9
+- Fix: fix '/home/you/pacca/pacca-requirements/dev/pyproject.toml', then run `pacca install pacca-requirements`
+
+Example:
+
+```text
+[PACCA_INVALID_PYPROJECT] pacca-requirements: '/home/you/pacca/pacca-requirements/dev/pyproject.toml' is not valid TOML: illegal character in key, at line 1, column 9
+╰▶ fix: fix '/home/you/pacca/pacca-requirements/dev/pyproject.toml', then run `pacca install pacca-requirements`
 ```
 
 ## PACCA_INVALID_SETTING
@@ -182,6 +206,30 @@ Example:
 ```text
 [PACCA_NO_CHECKOUT] pacca-cortex-api has no branch 'feature/login': neither a local branch nor origin/feature/login as of the last fetch
 ╰▶ fix: run `pacca sync pacca-cortex-api --use pacca-cortex-api=feature/login`, which fetches it and links it
+```
+
+## PACCA_NOT_IGNORED
+
+- Why: pacca-cortex-ui: git does not ignore node_modules/ in '/home/you/pacca/pacca-cortex-ui/dev', so installing there would leave untracked files
+- Fix: add `node_modules/` to the .gitignore in '/home/you/pacca/pacca-cortex-ui/dev', or to git's info/exclude file, then run `pacca install pacca-cortex-ui`
+
+Example:
+
+```text
+[PACCA_NOT_IGNORED] pacca-cortex-ui: git does not ignore node_modules/ in '/home/you/pacca/pacca-cortex-ui/dev', so installing there would leave untracked files
+╰▶ fix: add `node_modules/` to the .gitignore in '/home/you/pacca/pacca-cortex-ui/dev', or to git's info/exclude file, then run `pacca install pacca-cortex-ui`
+```
+
+## PACCA_NOT_SYNCED
+
+- Why: pacca-cortex-api has no checkout in the workspace '/home/you/pacca'
+- Fix: run `pacca sync pacca-cortex-api`, then run `pacca install` again
+
+Example:
+
+```text
+[PACCA_NOT_SYNCED] pacca-cortex-api has no checkout in the workspace '/home/you/pacca'
+╰▶ fix: run `pacca sync pacca-cortex-api`, then run `pacca install` again
 ```
 
 ## PACCA_NO_WORKSPACE

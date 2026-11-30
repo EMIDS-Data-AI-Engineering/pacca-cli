@@ -202,6 +202,7 @@ describe("PACCA_TOOL_MISSING", () => {
         tool,
         variant,
         code: "PACCA_TOOL_MISSING",
+        repos: [],
       });
 
       expect({ fix: diagnostic.fix, why: diagnostic.message }).toStrictEqual({

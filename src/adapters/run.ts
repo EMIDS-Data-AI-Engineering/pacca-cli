@@ -266,7 +266,7 @@ export const createRunner = ({
 
     if (file === null) {
       throw new PaccaError([
-        { code: "PACCA_TOOL_MISSING", tool: program, variant },
+        { code: "PACCA_TOOL_MISSING", repos: [], tool: program, variant },
       ]);
     }
 
