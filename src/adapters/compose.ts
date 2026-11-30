@@ -3,6 +3,8 @@ import path from "node:path";
 
 import type { Variant } from "../domain/commands.ts";
 import { parseRows } from "../domain/health.ts";
+import { logsArgs } from "../domain/logs.ts";
+import type { LogsCall } from "../domain/logs.ts";
 import { PaccaError } from "../domain/problems.ts";
 import type { ComposeReason, Problem } from "../domain/problems.ts";
 import { checkoutVariables } from "../domain/repos.ts";
@@ -143,6 +145,16 @@ export const openStack = async ({
       );
 
       return { services };
+    },
+    logs: async (call: LogsCall, forward?: (text: string) => void) => {
+      const args = logsArgs(call);
+      const ran = await compose(args, forward);
+
+      if (ran.code !== 0) {
+        throw await failed(args, ran);
+      }
+
+      return ran.stdout;
     },
     ps: async () => {
       const args = ["ps", "--all", "--format", "json"];

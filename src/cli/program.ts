@@ -2,6 +2,7 @@ import { Command, CommanderError } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
 import { doctor } from "../actions/doctor.ts";
+import { readLogs, showLogs } from "../actions/logs.ts";
 import { ps } from "../actions/ps.ts";
 import { status } from "../actions/status.ts";
 import type { Host } from "../adapters/host.ts";
@@ -34,7 +35,7 @@ import {
   VERSION_REQUESTED,
   withGlobalOptions,
 } from "./commands.ts";
-import type { Invocation, Run } from "./commands.ts";
+import type { Invocation, RequestOf, Run } from "./commands.ts";
 import { HELP_WIDTH, styleTitle, TOP_LEVEL_EPILOGUE } from "./help.ts";
 import { scanArgs } from "./scan.ts";
 import { NO_COMMAND, usageProblem } from "./usage-error.ts";
@@ -140,17 +141,39 @@ type Finish = <Result extends Json>(
 
 type Context = ReturnType<typeof prepare> & {
   readonly config: Awaited<ReturnType<typeof readConfig>>;
+  readonly json: boolean;
   readonly runner: Runner;
+  readonly toStdout: (text: string) => void;
 };
 
-const ACTIONS: Partial<
-  Record<CommandName, (context: Context, finish: Finish) => Promise<void>>
-> = {
+type Actions = {
+  readonly [Name in CommandName]?: (
+    context: Context,
+    finish: Finish,
+    request: RequestOf<Name>
+  ) => Promise<void>;
+};
+
+const renderNothing = () => "";
+
+const ACTIONS: Actions = {
   doctor: async (context, finish) => {
     finish(
       { ...(await doctor(context)), resultOnFailure: "keep" },
       renderDoctor
     );
+  },
+  logs: async (context, finish, request) => {
+    const input = { ...context, request };
+
+    if (context.json) {
+      finish(
+        { ...(await readLogs(input)), resultOnFailure: "leave-out" },
+        renderNothing
+      );
+    } else {
+      await showLogs(input, context.toStdout);
+    }
   },
   ps: async (context, finish) => {
     finish({ ...(await ps(context)), resultOnFailure: "leave-out" }, renderPs);
@@ -165,8 +188,28 @@ const ACTIONS: Partial<
   },
 };
 
+const dispatch = async <Name extends CommandName>(
+  invocation: Invocation<Name>,
+  context: Context,
+  finish: Finish
+) => {
+  const action: Actions[Name] = ACTIONS[invocation.command];
+
+  if (action === undefined) {
+    throw new Error(`\`pacca ${invocation.command}\` is not built yet`);
+  }
+
+  await action(context, finish, invocation.request);
+};
+
 const execute =
-  (host: Pick<Host, "cwd" | "env" | "stderr">, finish: Finish) =>
+  (
+    host: Pick<Host, "cwd" | "env" | "stderr">,
+    {
+      finish,
+      toStdout,
+    }: { readonly finish: Finish; readonly toStdout: (text: string) => void }
+  ) =>
   async (invocation: Invocation) => {
     const config = await readConfig(host.env);
 
@@ -178,11 +221,6 @@ const execute =
     });
 
     const prepared = prepare(invocation, { config, workspace, env: host.env });
-    const action = ACTIONS[invocation.command];
-
-    if (action === undefined) {
-      throw new Error(`\`pacca ${invocation.command}\` is not built yet`);
-    }
 
     const runner = createRunner({
       env: host.env,
@@ -190,7 +228,11 @@ const execute =
       stderr: host.stderr,
     });
 
-    await action({ ...prepared, config, runner }, finish);
+    await dispatch(
+      invocation,
+      { ...prepared, config, runner, toStdout, json: invocation.globals.json },
+      finish
+    );
   };
 
 export const runCli = async (
@@ -200,7 +242,7 @@ export const runCli = async (
   >,
   docsFile: URL
 ) => {
-  watchPipes(host, () => {
+  const { toStdout } = watchPipes(host, () => {
     host.setExitStatus(EXIT_STATUS_BY_STOP["stdout-closed"]);
   });
 
@@ -257,7 +299,7 @@ export const runCli = async (
       stderr: host.stderr,
       stdout: host.stdout,
     },
-    execute(host, finish)
+    execute(host, { finish, toStdout })
   );
 
   try {

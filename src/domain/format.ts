@@ -2,6 +2,10 @@ const CONJUNCTION = new Intl.ListFormat("en", { type: "conjunction" });
 
 export const listOf = (items: readonly string[]) => CONJUNCTION.format(items);
 
+const DISJUNCTION = new Intl.ListFormat("en", { type: "disjunction" });
+
+export const choiceOf = (items: readonly string[]) => DISJUNCTION.format(items);
+
 export const plural = (count: number, one: string, other: string) =>
   `${count} ${count === 1 ? one : other}`;
 

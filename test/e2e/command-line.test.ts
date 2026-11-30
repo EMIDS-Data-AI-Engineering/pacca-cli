@@ -49,6 +49,12 @@ describe("usage errors", () => {
       detail: "missing required argument 'service-or-repo'",
     },
     {
+      args: ["backend", "--tail", "all"],
+      command: "logs",
+      detail:
+        "option '--tail <n>' argument 'all' is invalid. It must be a whole number, 0 or more",
+    },
+    {
       args: ["cortex-api"],
       command: "link",
       detail: "missing required argument 'branch'",

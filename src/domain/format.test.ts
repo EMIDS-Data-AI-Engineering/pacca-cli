@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   alignRows,
   cell,
+  choiceOf,
   EMPTY_CELL,
   listOf,
   plural,
@@ -17,6 +18,16 @@ describe(listOf, () => {
       listOf(["a", "b"]),
       listOf(["a", "b", "c"]),
     ]).toStrictEqual(["a", "a and b", "a, b, and c"]);
+  });
+});
+
+describe(choiceOf, () => {
+  it("joins with commas and a last 'or'", () => {
+    expect([
+      choiceOf(["a"]),
+      choiceOf(["a", "b"]),
+      choiceOf(["a", "b", "c"]),
+    ]).toStrictEqual(["a", "a or b", "a, b, or c"]);
   });
 });
 

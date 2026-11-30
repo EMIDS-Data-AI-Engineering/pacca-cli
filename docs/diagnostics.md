@@ -160,6 +160,18 @@ Example:
 ╰▶ fix: did you mean 'cortex-api'? The repositories are control-plane, infrastructure, cortex-api, cortex-ui, synapse-api, synapse-ui, connector-work-items, connector-code, connector-notifications, connector-inference, requirements, container-orchestrator, and agent-runner, each with or without 'pacca-'
 ```
 
+## PACCA_UNKNOWN_SERVICE
+
+- Why: unknown service 'backnd'
+- Fix: name one of the compose file's services: backend, frontend, mail, and postgres
+
+Example:
+
+```text
+[PACCA_UNKNOWN_SERVICE] unknown service 'backnd'
+╰▶ fix: name one of the compose file's services: backend, frontend, mail, and postgres
+```
+
 ## PACCA_USAGE
 
 - Why: unknown option '--colour'

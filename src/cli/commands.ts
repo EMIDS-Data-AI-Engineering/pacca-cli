@@ -1,9 +1,15 @@
-import { CommanderError, Option } from "@commander-js/extra-typings";
+import {
+  CommanderError,
+  InvalidArgumentError,
+  Option,
+} from "@commander-js/extra-typings";
 import type { Command, OptionValues } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
 import { COMMAND_NAMES } from "../domain/commands.ts";
 import type { CommandName, Variant } from "../domain/commands.ts";
+import { DEFAULT_TAIL, parseTail } from "../domain/logs.ts";
+import type { LogsRequest } from "../domain/logs.ts";
 import { PaccaError } from "../domain/problems.ts";
 import type { Problem } from "../domain/problems.ts";
 import type { SettingFlags } from "../domain/settings.ts";
@@ -140,13 +146,24 @@ export interface Globals {
   readonly workspace: string | null;
 }
 
-export interface Invocation {
-  readonly command: CommandName;
-  readonly globals: Globals;
-  readonly repos: readonly string[];
-  readonly settings: SettingFlags;
-  readonly variant: Variant;
+interface Payloads {
+  readonly logs: LogsRequest;
 }
+
+export type RequestOf<Name extends CommandName> = Name extends keyof Payloads
+  ? Payloads[Name]
+  : null;
+
+export type Invocation<Name extends CommandName = CommandName> = {
+  readonly [K in Name]: {
+    readonly command: K;
+    readonly globals: Globals;
+    readonly repos: readonly string[];
+    readonly request: RequestOf<K>;
+    readonly settings: SettingFlags;
+    readonly variant: Variant;
+  };
+}[Name];
 
 export type Run = (invocation: Invocation) => Promise<void> | void;
 
@@ -201,10 +218,27 @@ interface Input {
   readonly variant?: Variant;
 }
 
+type Call = {
+  readonly [Name in CommandName]: {
+    readonly command: Name;
+    readonly request: RequestOf<Name>;
+  } & Input;
+}[CommandName];
+
 const collect = (value: string, previous?: readonly string[]) => [
   ...(previous ?? []),
   value,
 ];
+
+const tailOf = (text: string) => {
+  const tail = parseTail(text);
+
+  if (tail === null) {
+    throw new InvalidArgumentError("It must be a whole number, 0 or more");
+  }
+
+  return tail;
+};
 
 export const addCommands = (
   program: ReturnType<typeof withGlobalOptions<[], OptionValues, OptionValues>>,
@@ -221,16 +255,15 @@ export const addCommands = (
   };
 
   const invoke = async (
-    command: CommandName,
     own: { readonly opts: () => GlobalValues },
-    { repos = [], settings = {}, variant = command }: Input = {}
+    call: Call
   ) => {
     await run({
-      command,
-      repos,
-      variant,
+      ...call,
       globals: globalsOf({ ...program.opts(), ...own.opts() }),
-      settings: { ...NO_SETTING_FLAGS, ...settings },
+      repos: call.repos ?? [],
+      settings: { ...NO_SETTING_FLAGS, ...call.settings },
+      variant: call.variant ?? call.command,
     });
   };
 
@@ -242,35 +275,42 @@ export const addCommands = (
   );
 
   status.action(async (repos) => {
-    await invoke("status", status, { repos });
+    await invoke(status, { command: "status", request: null, repos });
   });
 
   const ps = withGlobalOptions(entry("ps"));
 
   ps.action(async () => {
-    await invoke("ps", ps);
+    await invoke(ps, { command: "ps", request: null });
   });
 
   const logs = withGlobalOptions(
     entry("logs")
       .argument("<service-or-repo...>", "the services whose logs to show")
-      .option("--tail <n>", "show the last <n> lines of each log (default 100)")
+      .option(
+        "--tail <n>",
+        `show the last <n> lines of each log (default ${DEFAULT_TAIL})`,
+        tailOf
+      )
       .option("--since <time>", "show only lines since <time>")
       .option("--follow", "keep printing new lines")
   );
 
-  logs.action(async () => {
-    if (logs.opts().follow === true && globalsOf(logs.optsWithGlobals()).json) {
+  logs.action(async (names, { follow = false, since = null, tail }) => {
+    if (follow && globalsOf(logs.optsWithGlobals()).json) {
       logs.error("option '--follow' cannot be used with option '--json'");
     }
 
-    await invoke("logs", logs);
+    await invoke(logs, {
+      command: "logs",
+      request: { follow, names, since, tail: tail ?? DEFAULT_TAIL },
+    });
   });
 
   const doctor = withGlobalOptions(entry("doctor"));
 
   doctor.action(async () => {
-    await invoke("doctor", doctor);
+    await invoke(doctor, { command: "doctor", request: null });
   });
 
   const up = withGlobalOptions(
@@ -296,7 +336,9 @@ export const addCommands = (
       );
     }
 
-    await invoke("up", up, {
+    await invoke(up, {
+      command: "up",
+      request: null,
       settings: { jobs: jobs ?? null, use: use ?? [] },
       variant: sync === true ? "up --sync" : "up",
     });
@@ -313,8 +355,10 @@ export const addCommands = (
   );
 
   sync.action(async (repos, { jobs, use }) => {
-    await invoke("sync", sync, {
+    await invoke(sync, {
       repos,
+      command: "sync",
+      request: null,
       settings: { jobs: jobs ?? null, use: use ?? [] },
     });
   });
@@ -326,7 +370,7 @@ export const addCommands = (
   );
 
   link.action(async (repo) => {
-    await invoke("link", link, { repos: [repo] });
+    await invoke(link, { command: "link", request: null, repos: [repo] });
   });
 
   const install = withGlobalOptions(
@@ -345,8 +389,10 @@ export const addCommands = (
   );
 
   install.action(async (repos, { jobs }) => {
-    await invoke("install", install, {
+    await invoke(install, {
       repos,
+      command: "install",
+      request: null,
       settings: { jobs: jobs ?? null },
     });
   });
@@ -354,13 +400,13 @@ export const addCommands = (
   const migrate = withGlobalOptions(entry("migrate"));
 
   migrate.action(async () => {
-    await invoke("migrate", migrate);
+    await invoke(migrate, { command: "migrate", request: null });
   });
 
   const down = withGlobalOptions(entry("down"));
 
   down.action(async () => {
-    await invoke("down", down);
+    await invoke(down, { command: "down", request: null });
   });
 
   const setup = withGlobalOptions(
@@ -379,7 +425,9 @@ export const addCommands = (
   );
 
   setup.action(async ({ branch, fallback, remove }) => {
-    await invoke("setup", setup, {
+    await invoke(setup, {
+      command: "setup",
+      request: null,
       settings: { branch: branch ?? null, fallback: fallback ?? null },
       variant: remove === true ? "setup --remove" : "setup",
     });
@@ -397,7 +445,7 @@ export const addCommands = (
       );
     }
 
-    await invoke("compose", compose);
+    await invoke(compose, { command: "compose", request: null });
   });
 
   withGlobalOptions(

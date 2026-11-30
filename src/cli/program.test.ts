@@ -345,6 +345,53 @@ describe("preparing a run", () => {
   });
 });
 
+describe("the logs request", () => {
+  it("holds the names, the tail, since, and follow", async () => {
+    const [invocation] = await invocationsOf([
+      "logs",
+      "backend",
+      "cortex-api",
+      "--tail",
+      "5",
+      "--since",
+      "10m",
+      "--follow",
+    ]);
+
+    expect(invocation?.request).toStrictEqual({
+      follow: true,
+      names: ["backend", "cortex-api"],
+      since: "10m",
+      tail: 5,
+    });
+  });
+
+  it("tails 100 lines from the start of the log, without following, by default", async () => {
+    const [invocation] = await invocationsOf(["logs", "backend"]);
+
+    expect(invocation?.request).toStrictEqual({
+      follow: false,
+      names: ["backend"],
+      since: null,
+      tail: 100,
+    });
+  });
+
+  it("gives every other command no request", async () => {
+    const requests = await Promise.all(
+      Object.entries(ARGUMENTS)
+        .filter(([command]) => command !== "logs")
+        .map(async ([command, args]) => {
+          const [invocation] = await invocationsOf([command, ...args]);
+
+          return invocation?.request;
+        })
+    );
+
+    expect(requests.filter((request) => request !== null)).toStrictEqual([]);
+  });
+});
+
 describe("global options", () => {
   it.each(TAKE_GLOBALS_ANYWHERE)(
     "$command takes them before its name and after it",

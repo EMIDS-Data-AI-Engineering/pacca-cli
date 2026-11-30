@@ -1,7 +1,7 @@
 import { defineDiagnostics } from "nostics";
 import type { Diagnostic } from "nostics";
 
-import { listOf, shellCommand } from "../domain/format.ts";
+import { choiceOf, listOf, shellCommand } from "../domain/format.ts";
 import type {
   ComposeReason,
   ComposeReasonKind,
@@ -10,6 +10,8 @@ import type {
   Problem,
   ProblemCode,
   ProblemFields,
+  ServiceReason,
+  ServiceReasonKind,
   SettingReason,
 } from "../domain/problems.ts";
 import { REPOS, shortName } from "../domain/repos.ts";
@@ -109,6 +111,27 @@ const COMPOSE_FIX = {
 const composeWhy = <Kind extends ComposeReasonKind>(
   reason: ComposeReason<Kind>
 ) => COMPOSE_WHY[reason.kind](reason);
+
+type NamedKind = Exclude<ServiceReasonKind, "unknown">;
+
+type ServiceWhy = {
+  readonly [Kind in NamedKind]: (reason: ServiceReason<Kind>) => string;
+};
+
+const SERVICE_WHY: ServiceWhy = {
+  "no-service": ({ repo }) =>
+    `no service in the compose file builds from ${repo}`,
+  several: ({ built, repo }) =>
+    `several services build from ${repo}: ${listOf(built)}`,
+};
+
+const serviceWhy = <Kind extends NamedKind>(reason: ServiceReason<Kind>) =>
+  SERVICE_WHY[reason.kind](reason);
+
+const servicesFix = (services: readonly string[]) =>
+  services.length === 0
+    ? "add a service to pacca-control-plane's compose file"
+    : `name one of the compose file's services: ${listOf(services)}`;
 
 const again = (variant: string) => `then run \`pacca ${variant}\` again`;
 
@@ -289,6 +312,22 @@ export const ENTRIES: Entries = {
     },
     fix: ({ closest }) => reposFix(closest),
     why: ({ name }) => `unknown repository '${name}'`,
+  },
+  PACCA_UNKNOWN_SERVICE: {
+    example: {
+      code: "PACCA_UNKNOWN_SERVICE",
+      name: "backnd",
+      reason: { kind: "unknown" },
+      services: ["backend", "frontend", "mail", "postgres"],
+    },
+    fix: ({ reason, services }) =>
+      reason.kind === "several"
+        ? `name one of them: ${choiceOf(reason.built)}`
+        : servicesFix(services),
+    why: ({ name, reason }) =>
+      reason.kind === "unknown"
+        ? `unknown service '${name}'`
+        : serviceWhy(reason),
   },
   PACCA_USAGE: {
     example: {

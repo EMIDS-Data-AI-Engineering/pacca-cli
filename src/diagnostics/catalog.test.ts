@@ -104,6 +104,60 @@ describe("PACCA_COMPOSE_UNREADABLE", () => {
   );
 });
 
+describe("PACCA_UNKNOWN_SERVICE", () => {
+  const SERVICES = ["backend", "frontend", "mail"];
+
+  it.each([
+    {
+      fix: "name one of the compose file's services: backend, frontend, and mail",
+      name: "backnd",
+      reason: { kind: "unknown" },
+      services: SERVICES,
+      why: "unknown service 'backnd'",
+    },
+    {
+      fix: "name one of the compose file's services: backend, frontend, and mail",
+      name: "infrastructure",
+      reason: { kind: "no-service", repo: "pacca-infrastructure" },
+      services: SERVICES,
+      why: "no service in the compose file builds from pacca-infrastructure",
+    },
+    {
+      fix: "name one of them: worker or synapse_backend",
+      name: "synapse-api",
+      reason: {
+        built: ["worker", "synapse_backend"],
+        kind: "several",
+        repo: "pacca-synapse-api",
+      },
+      services: SERVICES,
+      why: "several services build from pacca-synapse-api: worker and synapse_backend",
+    },
+    {
+      fix: "add a service to pacca-control-plane's compose file",
+      name: "backend",
+      reason: { kind: "unknown" },
+      services: [],
+      why: "unknown service 'backend'",
+    },
+  ] as const)(
+    "says why and what to do for $reason.kind with $services.length services",
+    ({ fix, name, reason, services: known, why }) => {
+      const diagnostic = toDiagnostic(catalog, {
+        name,
+        reason,
+        code: "PACCA_UNKNOWN_SERVICE",
+        services: known,
+      });
+
+      expect({ fix: diagnostic.fix, why: diagnostic.message }).toStrictEqual({
+        fix,
+        why,
+      });
+    }
+  );
+});
+
 describe("PACCA_TOOL_MISSING", () => {
   it.each([
     {

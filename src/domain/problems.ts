@@ -54,6 +54,22 @@ export type ComposeReason<Kind extends ComposeReasonKind = ComposeReasonKind> =
     readonly [K in Kind]: { readonly kind: K } & ComposeReasonFields[K];
   }[Kind];
 
+interface ServiceReasonFields {
+  readonly "no-service": { readonly repo: RepoName };
+  readonly several: {
+    readonly built: readonly string[];
+    readonly repo: RepoName;
+  };
+  readonly unknown: NoFields;
+}
+
+export type ServiceReasonKind = keyof ServiceReasonFields;
+
+export type ServiceReason<Kind extends ServiceReasonKind = ServiceReasonKind> =
+  {
+    readonly [K in Kind]: { readonly kind: K } & ServiceReasonFields[K];
+  }[Kind];
+
 export interface ProblemFields {
   readonly PACCA_COMPOSE_FAILED: {
     readonly args: readonly string[];
@@ -107,6 +123,11 @@ export interface ProblemFields {
     readonly closest: string | null;
     readonly name: string;
   };
+  readonly PACCA_UNKNOWN_SERVICE: {
+    readonly name: string;
+    readonly reason: ServiceReason;
+    readonly services: readonly string[];
+  };
   readonly PACCA_USAGE: {
     readonly command: string | null;
     readonly detail: string;
@@ -135,6 +156,7 @@ export const EXIT_STATUS_BY_CODE = {
   PACCA_UNEXPECTED: 1,
   PACCA_UNKNOWN_COMMAND: 2,
   PACCA_UNKNOWN_REPO: 2,
+  PACCA_UNKNOWN_SERVICE: 2,
   PACCA_USAGE: 2,
 } as const satisfies Record<ProblemCode, ExitStatus>;
 
