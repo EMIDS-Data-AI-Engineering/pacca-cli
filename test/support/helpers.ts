@@ -153,6 +153,7 @@ export type Env = Readonly<Record<string, string | null>>;
 export interface Run {
   readonly cwd?: string;
   readonly env?: Env;
+  readonly input?: string;
   readonly sandbox?: Sandbox;
 }
 
@@ -196,7 +197,7 @@ export const pacca = (args: readonly string[], run: Run = {}) => {
   const { status, stderr, stdout } = spawnSync(
     process.execPath,
     [MAIN, ...args],
-    { ...processOptions(run), encoding: "utf-8" }
+    { ...processOptions(run), encoding: "utf-8", input: run.input }
   );
 
   keptSecret(stdout, stderr);

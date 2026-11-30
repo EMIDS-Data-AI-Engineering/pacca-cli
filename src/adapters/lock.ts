@@ -1,7 +1,6 @@
 import {
   lstatSync,
   mkdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -14,6 +13,7 @@ import type { LockSight, LockState, StaleLock } from "../domain/lock.ts";
 import { PaccaError } from "../domain/problems.ts";
 import type { Problem } from "../domain/problems.ts";
 import { hasErrorCode } from "../utils/node-error.ts";
+import { readTextUnlessGone } from "./files.ts";
 import type { Host } from "./host.ts";
 
 type IsAlive = (pid: number) => boolean;
@@ -48,18 +48,6 @@ const statUnlessGone = (file: string) => {
   }
 };
 
-const readUnlessGone = (file: string) => {
-  try {
-    return readFileSync(file, "utf-8");
-  } catch (error) {
-    if (hasErrorCode(error, "ENOENT")) {
-      return null;
-    }
-
-    throw error;
-  }
-};
-
 const lockDirOf = (workspace: string) => path.join(workspace, ".pacca", "lock");
 
 const pidFileOf = (dir: string) => path.join(dir, "pid");
@@ -78,7 +66,7 @@ const look = (dir: string) => {
   return {
     ageMs: Date.now() - stats.mtimeMs,
     kind: "directory",
-    pidText: readUnlessGone(pidFileOf(dir)),
+    pidText: readTextUnlessGone(pidFileOf(dir)),
   } satisfies LockSight;
 };
 
@@ -172,7 +160,7 @@ export const takeLock = ({
     cleared,
     lock,
     release: () => {
-      if (readUnlessGone(pidFile)?.trim() === String(pid)) {
+      if (readTextUnlessGone(pidFile)?.trim() === String(pid)) {
         rmSync(lock, { force: true, recursive: true });
       }
     },

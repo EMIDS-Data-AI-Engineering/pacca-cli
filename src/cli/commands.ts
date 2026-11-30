@@ -9,6 +9,8 @@ import pkg from "../../package.json" with { type: "json" };
 import { BranchSchema } from "../domain/branch.ts";
 import { COMMAND_NAMES } from "../domain/commands.ts";
 import type { CommandName, Variant } from "../domain/commands.ts";
+import { readComposeArgs, refusalText } from "../domain/compose-args.ts";
+import type { ComposeRequest } from "../domain/compose-args.ts";
 import type { LinkRequest } from "../domain/link.ts";
 import { DEFAULT_TAIL, parseTail } from "../domain/logs.ts";
 import type { LogsRequest } from "../domain/logs.ts";
@@ -17,6 +19,7 @@ import type { Problem } from "../domain/problems.ts";
 import type { SettingFlags } from "../domain/settings.ts";
 import { closest } from "../utils/closest.ts";
 import { commandEpilogue } from "./help.ts";
+import type { HelpSection } from "./help.ts";
 
 const HEADINGS = {
   changes: "Changes:",
@@ -135,6 +138,40 @@ export const COMMANDS = {
   >
 >;
 
+const COMPOSE_SECTIONS = [
+  {
+    heading: "What pacca runs:",
+    lines: [
+      "docker compose -p <project> -f <compose file> [-f <override>] <args...>",
+      "The override is passed when a stopgap applies. pacca exits with",
+      "compose's exit status. pacca's own options go before `compose`.",
+      "To see compose's own help, run `pacca compose -- --help`.",
+    ],
+  },
+  {
+    heading: "How pacca reads the arguments:",
+    lines: [
+      "The subcommand is the first argument that is neither one of compose's",
+      "own options nor the value of one. Before it, -f, --file, -p, and",
+      "--project-name are refused, since pacca passes the stack's file and",
+      "project itself. After it they belong to the subcommand, as in",
+      "`pacca compose run -p 8080:80 backend`.",
+      "`config` gets --no-env-resolution unless it already has it.",
+      "After an option pacca does not know, it cannot tell which argument is",
+      "the subcommand. It then refuses those four options anywhere, takes the",
+      "lock, and adds --no-env-resolution after the first argument that is",
+      "exactly `config`.",
+    ],
+  },
+  {
+    heading: "When it takes the workspace lock:",
+    lines: [
+      "unless the subcommand is config, events, exec, images, logs, ls, port,",
+      "ps, top, or version, or there is none",
+    ],
+  },
+] as const satisfies readonly HelpSection[];
+
 export const unknownCommand = (name: string) =>
   ({
     closest: closest(name, COMMAND_NAMES),
@@ -149,6 +186,7 @@ export interface Globals {
 }
 
 interface Payloads {
+  readonly compose: ComposeRequest;
   readonly link: LinkRequest;
   readonly logs: LogsRequest;
 }
@@ -265,14 +303,14 @@ export const addCommands = (
   program: ReturnType<typeof withGlobalOptions<[], OptionValues, OptionValues>>,
   run: Run
 ) => {
-  const entry = (name: CommandName) => {
+  const entry = (name: CommandName, sections: readonly HelpSection[] = []) => {
     const { changes, example, group, summary } = COMMANDS[name];
 
     return program
       .command(name)
       .description(summary)
       .helpGroup(HEADINGS[group])
-      .addHelpText("after", commandEpilogue(changes, example));
+      .addHelpText("after", commandEpilogue(changes, example, sections));
   };
 
   const invoke = async (
@@ -458,10 +496,18 @@ export const addCommands = (
     });
   });
 
-  const compose = entry("compose")
-    .helpOption(HELP, SHOW_HELP)
+  const compose = entry("compose", COMPOSE_SECTIONS)
+    .helpOption(false)
+    .configureHelp({
+      ...program.configureHelp(),
+      visibleOptions: () => [
+        new Option(HELP, `${SHOW_HELP}, when it is the only argument`),
+      ],
+    })
     .usage("[--] <args...>")
-    .argument("<args...>", "the arguments to pass to docker compose");
+    .argument("[args...]", "the arguments to pass to docker compose")
+    .passThroughOptions()
+    .allowUnknownOption();
 
   compose.action(async () => {
     if (program.opts().json === true) {
@@ -470,7 +516,19 @@ export const addCommands = (
       );
     }
 
-    await invoke(compose, { command: "compose", request: null });
+    const read = readComposeArgs(program.args.slice(1));
+
+    if (read.kind === "run") {
+      await invoke(compose, { command: "compose", request: read.request });
+    } else if (read.kind === "help") {
+      compose.outputHelp();
+    } else {
+      compose.error(
+        read.kind === "empty"
+          ? "missing required argument 'args'"
+          : refusalText(read)
+      );
+    }
   });
 
   withGlobalOptions(

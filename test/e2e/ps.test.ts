@@ -452,11 +452,13 @@ describe("pacca ps", () => {
               "--no-env-resolution",
             ],
             cwd: plane(sandbox),
+            overrides: [],
           },
           {
             env,
             args: [...head, "ps", "--all", "--format", "json"],
             cwd: plane(sandbox),
+            overrides: [],
           },
         ],
         status: 0,

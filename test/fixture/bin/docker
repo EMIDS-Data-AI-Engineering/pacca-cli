@@ -3,8 +3,9 @@
 # real daemon. These variables change what it does:
 #
 #   PACCA_TEST_DOCKER_LOG       append each call here: its directory, its
-#                               arguments, and the checkout variables and
-#                               COMPOSE_PROJECT_NAME it was given
+#                               arguments, the checkout variables and
+#                               COMPOSE_PROJECT_NAME it was given, and what
+#                               each compose file after the first held
 #   PACCA_TEST_DOCKER_STATE     a directory that holds the stack's state between
 #                               calls: `compose up` starts it, `compose down`
 #                               stops it
@@ -16,18 +17,27 @@
 #   PACCA_TEST_DOCKER_PORTS     'service=port ...', the host port each service
 #                               publishes. No service publishes one otherwise,
 #                               so that no test asks a real server.
+#   PACCA_TEST_DOCKER_COMMANDS  'service=word,word ...', each service's command,
+#                               as config prints it. Every other service's
+#                               command is null. Words hold no space or comma.
 #   PACCA_TEST_DOCKER_PS_FORM   `array` prints ps rows as one array, as older
 #                               compose versions do, rather than one per line
 #   PACCA_TEST_DOCKER_SLOW      make one compose subcommand nap for 30 seconds:
-#                               config, ps, or logs. Once its traps are set, it
-#                               writes its pid to <state>/napping. It writes
-#                               each SIGINT or SIGTERM it gets to <state>/signals
-#                               and exits 1. `logs` naps after its lines, and
-#                               prints another line each round.
+#                               config, ps, logs, exec, or run. Once its traps
+#                               are set, it writes its pid to <state>/napping.
+#                               It writes each SIGINT or SIGTERM it gets to
+#                               <state>/signals and exits 1. `logs` naps after
+#                               its lines, and prints another line each round.
+#                               `exec` and `run` nap before running their words.
 #   PACCA_TEST_DOCKER_IGNORE_TERM
 #                               a napping call writes SIGTERM down and goes on
 #
 # After a failed `compose up`, ps reports backend restarting with exit status 1.
+# `compose exec` and `compose run` run the words after their service here, with
+# their options left out, so that a test sees stdin, stdout, the exit status,
+# and signals pass through. `compose config -q` prints nothing, as compose's
+# does, so that a test can pass compose's output through without the secret.
+# A --help or -h anywhere prints one usage line and does nothing else.
 
 SERVICES="backend frontend mail postgres synapse synapse_backend"
 
@@ -44,6 +54,7 @@ log_call() {
       printf 'arg %s\n' "$arg"
     done
     env | grep -E '^(PACCA_[A-Z0-9_]+_DIR|COMPOSE_PROJECT_NAME)=' | sort | sed 's/^/env /'
+    overrides "$@"
     printf 'end'
   )
   lock="$PACCA_TEST_DOCKER_LOG.lock"
@@ -55,6 +66,27 @@ log_call() {
 
   printf '%s\n' "$record" >>"$PACCA_TEST_DOCKER_LOG"
   rmdir "$lock" 2>/dev/null
+}
+
+# What each compose file after the first held, as one line, because pacca may
+# remove such a file once compose is done with it.
+overrides() {
+  [ "$1" = compose ] || return 0
+  shift
+  first=yes
+  while [ "$#" -gt 1 ]; do
+    case $1 in
+    -p | --project-name) shift 2 ;;
+    -f | --file)
+      if [ -z "$first" ] && [ -f "$2" ]; then
+        printf 'override %s\n' "$(tr -d '\n' <"$2")"
+      fi
+      first=
+      shift 2
+      ;;
+    *) return 0 ;;
+    esac
+  done
 }
 
 nap() {
@@ -133,9 +165,25 @@ published() {
   done
 }
 
+commanded() {
+  for pair in $PACCA_TEST_DOCKER_COMMANDS; do
+    if [ "${pair%%=*}" = "$1" ]; then
+      words=
+      rest=${pair#*=},
+      while [ -n "$rest" ]; do
+        words="${words:+$words,}$(json "${rest%%,*}")"
+        rest=${rest#*,}
+      done
+      printf '"command":[%s],' "$words"
+      return
+    fi
+  done
+  printf '"command":null,'
+}
+
 built() {
   context=$(json "$(checkout "$2" "$3")")
-  printf '%s:{"build":{"context":%s,"dockerfile":"Dockerfile"},%s' "$(json "$1")" "$context" "$(published "$1")"
+  printf '%s:{"build":{"context":%s,"dockerfile":"Dockerfile"},%s%s' "$(json "$1")" "$context" "$(commanded "$1")" "$(published "$1")"
 }
 
 mounted() {
@@ -154,6 +202,10 @@ config() {
     exit 1
   fi
 
+  case " $* " in
+  *" -q "* | *" --quiet "*) return 0 ;;
+  esac
+
   printf '{"name":%s,"services":{' "$(json "$project")"
   built backend PACCA_CORTEX_API_DIR pacca-cortex-api
   env_file .env.session-signing
@@ -162,9 +214,9 @@ config() {
   printf '},'
   built frontend PACCA_CORTEX_UI_DIR pacca-cortex-ui
   printf '"image":null},'
-  printf '"mail":{%s"image":"maildev/maildev"},' "$(published mail)"
-  printf '"postgres":{"environment":{"POSTGRES_PASSWORD":"hunter2"},"healthcheck":{"test":["CMD","pg_isready"]},"image":"pgvector/pgvector:pg16"},'
-  printf '"synapse":{%s"image":"synapse-ui"},' "$(published synapse)"
+  printf '"mail":{%s%s"image":"maildev/maildev"},' "$(commanded mail)" "$(published mail)"
+  printf '"postgres":{%s"environment":{"POSTGRES_PASSWORD":"hunter2"},"healthcheck":{"test":["CMD","pg_isready"]},"image":"pgvector/pgvector:pg16"},' "$(commanded postgres)"
+  printf '"synapse":{%s%s"image":"synapse-ui"},' "$(commanded synapse)" "$(published synapse)"
   built synapse_backend PACCA_SYNAPSE_API_DIR pacca-synapse-api
   env_file .env.session-verify
   printf '"environment":{"DATABASE_URL":"postgresql://pacca:hunter2@postgres:5432/pacca?options=-csearch_path%%3Dsynapse"},'
@@ -261,6 +313,33 @@ logs() {
   nap logs "still listening"
 }
 
+# Runs the words after the service, as a container would, with the options of
+# exec or run, the first argument, left out.
+exec_in() {
+  daemon_down && exit 1
+  nap "$1"
+  shift
+
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+    -e | --env | -p | --publish | -u | --user | -v | --volume | -w | --workdir) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+    esac
+  done
+
+  case " $SERVICES " in
+  *" $1 "*) ;;
+  *)
+    echo "service \"$1\" is not running" >&2
+    exit 1
+    ;;
+  esac
+
+  shift
+  exec "$@"
+}
+
 compose() {
   if [ "$PACCA_TEST_DOCKER_COMPOSE" = "missing" ]; then
     echo "docker: unknown command: docker compose" >&2
@@ -276,15 +355,25 @@ compose() {
       shift 2
       ;;
     -f | --file)
-      file=$2
+      file=${file:-$2}
       shift 2
       ;;
+    --all-resources | --compatibility | --dry-run) shift ;;
+    --ansi | --env-file | --parallel | --profile | --progress | --project-directory) shift 2 ;;
+    --*=*) shift ;;
     *) break ;;
     esac
   done
 
   subcommand=$1
   shift
+
+  case " $subcommand $* " in
+  *" --help "* | *" -h "*)
+    echo "Usage:  docker compose $subcommand --help"
+    exit 0
+    ;;
+  esac
 
   case $subcommand in
   version)
@@ -301,7 +390,7 @@ compose() {
   case $subcommand in
   config)
     nap config
-    config
+    config "$@"
     ;;
   ps)
     nap ps
@@ -313,6 +402,7 @@ compose() {
     rm -f "$PACCA_TEST_DOCKER_STATE/stack"
     ;;
   logs) logs "$@" ;;
+  exec | run) exec_in "$subcommand" "$@" ;;
   *)
     echo "docker stub: no answer for compose $subcommand" >&2
     exit 99

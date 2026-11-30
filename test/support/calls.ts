@@ -30,7 +30,7 @@ const callOf = (lines: readonly string[]) => {
   return call;
 };
 
-const callsIn = (log: string) => {
+const recordsIn = (log: string) => {
   const lines = existsSync(log) ? readFileSync(log, "utf-8").split("\n") : [];
   const records: string[][] = [];
 
@@ -42,10 +42,19 @@ const callsIn = (log: string) => {
     }
   }
 
-  return records.map((record) => callOf(record));
+  return records;
 };
 
-export const dockerCalls = (sandbox: Sandbox) => callsIn(dockerLog(sandbox));
+/**
+ * Each call pacca made to docker, through the stub, in the order they began,
+ * with what each compose file after the first held.
+ */
+export const dockerCalls = (sandbox: Sandbox) =>
+  recordsIn(dockerLog(sandbox)).map((lines) => ({
+    ...callOf(lines),
+    overrides: valuesAfter("override ", lines),
+  }));
 
 /** Each call pacca made to git, through the stub, in the order they began. */
-export const gitCalls = (sandbox: Sandbox) => callsIn(gitLog(sandbox));
+export const gitCalls = (sandbox: Sandbox) =>
+  recordsIn(gitLog(sandbox)).map((lines) => callOf(lines));

@@ -380,7 +380,10 @@ describe("the logs request", () => {
   it("gives every command without a request of its own no request", async () => {
     const requests = await Promise.all(
       Object.entries(ARGUMENTS)
-        .filter(([command]) => command !== "logs" && command !== "link")
+        .filter(
+          ([command]) =>
+            command !== "compose" && command !== "link" && command !== "logs"
+        )
         .map(async ([command, args]) => {
           const [invocation] = await invocationsOf([command, ...args]);
 
@@ -389,6 +392,55 @@ describe("the logs request", () => {
     );
 
     expect(requests.filter((request) => request !== null)).toStrictEqual([]);
+  });
+});
+
+describe("the compose request", () => {
+  it("holds everything after compose, pacca's own options included, as compose's arguments", async () => {
+    const [invocation] = await invocationsOf([
+      "-q",
+      "compose",
+      "-C",
+      "dir",
+      "--json",
+      "ps",
+    ]);
+
+    expect({
+      globals: invocation?.globals,
+      request: invocation?.request,
+    }).toStrictEqual({
+      globals: { json: false, quiet: true, workspace: null },
+      request: {
+        args: ["-C", "dir", "--json", "ps"],
+        lock: true,
+        needsDaemon: true,
+      },
+    });
+  });
+
+  it.each([
+    { args: ["ps"], request: { args: ["ps"], lock: false, needsDaemon: true } },
+    {
+      args: ["--", "--help"],
+      request: { args: ["--help"], lock: false, needsDaemon: false },
+    },
+    {
+      args: ["--", "--", "up"],
+      request: { args: ["--", "up"], lock: true, needsDaemon: true },
+    },
+    {
+      args: ["--dry-run", "up", "--help"],
+      request: {
+        args: ["--dry-run", "up", "--help"],
+        lock: true,
+        needsDaemon: true,
+      },
+    },
+  ])("reads pacca compose $args", async ({ args, request }) => {
+    const [invocation] = await invocationsOf(["compose", ...args]);
+
+    expect(invocation?.request).toStrictEqual(request);
   });
 });
 

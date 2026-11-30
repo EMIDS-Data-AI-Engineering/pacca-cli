@@ -54,12 +54,24 @@ export const TOP_LEVEL_EPILOGUE = [
   "Run `pacca help <command>` or `pacca <command> --help` for one command.",
 ].join("\n");
 
-export const commandEpilogue = (changes: readonly string[], example: string) =>
+export interface HelpSection {
+  readonly heading: string;
+  readonly lines: readonly string[];
+}
+
+export const commandEpilogue = (
+  changes: readonly string[],
+  example: string,
+  sections: readonly HelpSection[] = []
+) =>
   [
-    "",
-    styleTitle("What it changes:"),
-    ...changes.map((line) => `  ${line}`),
-    "",
-    styleTitle("Example:"),
-    `  ${example}`,
-  ].join("\n");
+    ...sections,
+    { heading: "What it changes:", lines: changes },
+    { heading: "Example:", lines: [example] },
+  ]
+    .flatMap(({ heading, lines }) => [
+      "",
+      styleTitle(heading),
+      ...lines.map((line) => `  ${line}`),
+    ])
+    .join("\n");

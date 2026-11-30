@@ -1,6 +1,7 @@
 import { Command, CommanderError } from "@commander-js/extra-typings";
 
 import pkg from "../../package.json" with { type: "json" };
+import { runCompose } from "../actions/compose.ts";
 import { doctor } from "../actions/doctor.ts";
 import { link } from "../actions/link.ts";
 import { readLogs, showLogs } from "../actions/logs.ts";
@@ -157,11 +158,13 @@ type Context = ReturnType<typeof prepare> & {
   readonly show: (line: (styles: Styles) => string) => void;
   readonly takeLock: () => void;
   readonly config: Awaited<ReturnType<typeof readConfig>>;
+  readonly hold: Stopper["hold"];
   readonly isAlive: (pid: number) => boolean;
   readonly json: boolean;
   readonly pid: number;
   readonly runner: Runner;
   readonly say: (line: (styles: Styles) => string) => void;
+  readonly setExitStatus: (status: number) => void;
   readonly toStdout: (text: string) => void;
 };
 
@@ -176,6 +179,15 @@ type Actions = {
 const renderNothing = () => "";
 
 const ACTIONS: Actions = {
+  compose: async (context, finish, request) => {
+    const ran = await runCompose({ ...context, request });
+
+    finish(
+      { problems: ran.problems, resultOnFailure: "leave-out", value: null },
+      renderNothing
+    );
+    context.setExitStatus(ran.status);
+  },
   doctor: async (context, finish) => {
     finish(
       { ...(await doctor(context)), resultOnFailure: "keep" },
@@ -244,7 +256,10 @@ const dispatch = async <Name extends CommandName>(
 
 const execute =
   (
-    host: Pick<Host, "cwd" | "env" | "kill" | "pid" | "stderr" | "stdout">,
+    host: Pick<
+      Host,
+      "cwd" | "env" | "kill" | "pid" | "setExitStatus" | "stderr" | "stdout"
+    >,
     {
       children,
       finish,
@@ -310,10 +325,12 @@ const execute =
       }
     };
 
-    if (
-      NEEDS[invocation.variant].lock === "takes" &&
-      prepared.workspace.chosen?.state === "workspace"
-    ) {
+    const locks =
+      invocation.command === "compose"
+        ? invocation.request.lock
+        : NEEDS[invocation.variant].lock === "takes";
+
+    if (locks && prepared.workspace.chosen?.state === "workspace") {
       holdLock();
     }
 
@@ -328,6 +345,8 @@ const execute =
           say,
           toStdout,
           beforeStep: children.beforeStep,
+          hold: stopper.hold,
+          setExitStatus: host.setExitStatus,
           show: (line) => {
             toStdout(line(streamStyles(host.env, host.stdout)));
           },

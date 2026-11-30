@@ -2,6 +2,7 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 
 import type { Variant } from "../domain/commands.ts";
+import type { ComposeRequest } from "../domain/compose-args.ts";
 import { parseRows } from "../domain/health.ts";
 import { logsArgs } from "../domain/logs.ts";
 import type { LogsCall } from "../domain/logs.ts";
@@ -55,6 +56,7 @@ export const openStack = async ({
 
   const at = { variant, cwd: plane };
   const env = { ...checkoutVariables(links), COMPOSE_PROJECT_NAME: project };
+  const stackArgs = ["compose", "-p", project, "-f", file];
 
   const compose = async (
     args: readonly string[],
@@ -66,16 +68,12 @@ export const openStack = async ({
       readonly ownsTerminal?: boolean;
     } = {}
   ) =>
-    await runner.run(
-      "docker",
-      ["compose", "-p", project, "-f", file, ...args],
-      {
-        ...at,
-        env,
-        forward,
-        ownsTerminal,
-      }
-    );
+    await runner.run("docker", [...stackArgs, ...args], {
+      ...at,
+      env,
+      forward,
+      ownsTerminal,
+    });
 
   const diagnosed = async (
     { tail }: Ran,
@@ -110,6 +108,29 @@ export const openStack = async ({
     });
 
   return {
+    attached: async (request: ComposeRequest, override: string | null) => {
+      const status = await runner.attach(
+        "docker",
+        [
+          ...stackArgs,
+          ...(override === null ? [] : ["-f", override]),
+          ...request.args,
+        ],
+        { ...at, env }
+      );
+
+      const daemonDown =
+        status !== 0 &&
+        request.needsDaemon &&
+        !(await daemonAnswers(runner, at));
+
+      return {
+        status,
+        problems: daemonDown
+          ? [{ variant, code: "PACCA_DOCKER_DAEMON_DOWN" } satisfies Problem]
+          : [],
+      };
+    },
     checkouts: new Map(
       links.flatMap(({ checkout, repo }) =>
         checkout === null ? [] : [[checkout, repo] as const]

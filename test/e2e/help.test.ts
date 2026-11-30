@@ -212,9 +212,32 @@ describe("help", () => {
 
     expect(help.split("\n", 1)[0]).toBe("Usage: pacca compose [--] <args...>");
     expect(section(help, "Options:")).toStrictEqual([
-      "  -h, --help  show this help",
+      "  -h, --help  show this help, when it is the only argument",
     ]);
     expect(help).not.toContain("Global options:");
+  });
+
+  it("shows compose's help for -h alone as for --help", () => {
+    expect(pacca(["compose", "-h"])).toStrictEqual(
+      pacca(["compose", "--help"])
+    );
+  });
+
+  it("says how compose's arguments are read, when the lock is taken, and how to see compose's own help", () => {
+    const help = pacca(["compose", "--help"]).stdout;
+
+    const text = (heading: string) =>
+      section(help, heading)
+        ?.map((line) => line.trim())
+        .join(" ");
+
+    expect(text("When it takes the workspace lock:")).toContain(
+      "config, events, exec, images, logs, ls, port, ps, top, or version"
+    );
+    expect(text("How pacca reads the arguments:")).toContain(
+      "adds --no-env-resolution after the first argument that is exactly `config`"
+    );
+    expect(text("What pacca runs:")).toContain("`pacca compose -- --help`");
   });
 
   it("has no colour through a pipe", () => {
