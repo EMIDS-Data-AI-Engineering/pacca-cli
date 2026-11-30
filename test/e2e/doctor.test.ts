@@ -1198,6 +1198,56 @@ describe("the launcher check", () => {
     });
   });
 
+  it("fails when pacca's launcher is in place and PATH has no node", () => {
+    const sandbox = setUp();
+    const { bin, run } = doctorIn(sandbox, { without: ["node"] });
+
+    expect(run).toStrictEqual({
+      status: 1,
+      stderr: doctorFailed("check 'launcher'"),
+      stdout: report(
+        sandbox,
+        bin,
+        savedConfig(sandbox),
+        savedSettings,
+        check(
+          "install-tools",
+          "ok",
+          `npm at ${at(bin, "npm")}, pnpm at ${at(bin, "pnpm")}, and uv at ${at(bin, "uv")}; node is not on PATH, but no checkout needs it`
+        ),
+        check(
+          "launcher",
+          "fail",
+          `the launcher '${launcherOf(sandbox)}' is pacca's, but node is not on PATH, and pacca needs Node 26 or later; '${binOf(sandbox)}' is not on PATH`,
+          `install Node 26 or later (https://nodejs.org/en/download) and put it first on PATH; add '${binOf(sandbox)}' to PATH, ${AGAIN}`
+        )
+      ),
+    });
+  });
+
+  it("fails when pacca's launcher is in place and the node on PATH prints no version", () => {
+    const sandbox = setUp();
+
+    const { bin, run } = doctorIn(sandbox, {
+      env: { PACCA_TEST_NODE_VERSION: "" },
+    });
+
+    expect(run).toStrictEqual({
+      status: 1,
+      stderr: doctorFailed("check 'launcher'"),
+      stdout: withLauncher(
+        sandbox,
+        bin,
+        check(
+          "launcher",
+          "fail",
+          `the launcher '${launcherOf(sandbox)}' is pacca's, but the node on PATH, ${at(bin, "node")}, printed no version for \`node --version\`; '${binOf(sandbox)}' is not on PATH`,
+          `install Node 26 or later (https://nodejs.org/en/download) and put it first on PATH; add '${binOf(sandbox)}' to PATH, ${AGAIN}`
+        )
+      ),
+    });
+  });
+
   it("passes when pacca's launcher runs this pacca with Node 26 and its directory is on PATH", () => {
     const sandbox = setUp();
     const bin = toolsBin(sandbox);

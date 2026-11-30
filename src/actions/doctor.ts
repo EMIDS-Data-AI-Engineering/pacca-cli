@@ -489,7 +489,7 @@ const nodeRead = ({
       fault: {
         fix: INSTALL_NODE,
         status: "fail",
-        why: `'${found}' is on PATH, but \`node --version\` printed no version`,
+        why: `the node on PATH, '${found}', printed no version for \`node --version\``,
       } satisfies Fault,
     };
   }

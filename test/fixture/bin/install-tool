@@ -104,7 +104,7 @@ log_call "$@"
 
 if [ "$tool" = node ]; then
   if [ "$1" = "--version" ]; then
-    echo "${PACCA_TEST_NODE_VERSION:-v26.13.1}"
+    echo "${PACCA_TEST_NODE_VERSION-v26.13.1}"
     exit 0
   fi
   echo "node stub: no answer for $*" >&2
