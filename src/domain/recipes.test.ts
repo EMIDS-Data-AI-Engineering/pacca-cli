@@ -222,6 +222,44 @@ describe(fingerprintText, () => {
       )
     ).not.toBe(fingerprintText(recipe, textsOf({ "package-lock.json": "{}" })));
   });
+
+  const pythonFingerprint = (given: Partial<Record<CheckoutFile, string>>) => {
+    const [python] = recipesOf(CHECKOUT, textsOf(given)).recipes;
+
+    if (python === undefined) {
+      throw new Error("the Python recipe is missing");
+    }
+
+    return fingerprintText(python, textsOf(given));
+  };
+
+  it("changes with requirements-dev.txt, which the recipe installs beside requirements.txt", () => {
+    expect(
+      pythonFingerprint({
+        "requirements-dev.txt": "pytest\n",
+        "requirements.txt": "fastapi\n",
+      })
+    ).not.toBe(
+      pythonFingerprint({
+        "requirements-dev.txt": "pytest\nruff\n",
+        "requirements.txt": "fastapi\n",
+      })
+    );
+  });
+
+  it("changes with the recipe's commands, such as the Python the Dockerfile names, though the Dockerfile is no input", () => {
+    expect(
+      pythonFingerprint({
+        Dockerfile: "FROM python:3.12-slim\n",
+        "requirements.txt": "fastapi\n",
+      })
+    ).not.toBe(
+      pythonFingerprint({
+        Dockerfile: "FROM python:3.13-slim\n",
+        "requirements.txt": "fastapi\n",
+      })
+    );
+  });
 });
 
 describe(imageNodeMajor, () => {

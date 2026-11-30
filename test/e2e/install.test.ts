@@ -487,6 +487,53 @@ describe("install", () => {
     }).toStrictEqual({ calls: [], codes: ["[PACCA_GIT_FAILED]"], status: 1 });
   });
 
+  it("reports a pyproject.toml that is not TOML when nothing is due", () => {
+    const { checkouts, sandbox } = installWorkspace(["pacca-requirements"]);
+
+    const pyproject = path.join(
+      checkoutOf(checkouts, "pacca-requirements"),
+      "pyproject.toml"
+    );
+
+    writeFileSync(pyproject, "[tool.ruff\nline-length = 88\n");
+
+    expect(pacca(["install", "pacca-requirements"], { sandbox })).toStrictEqual(
+      {
+        status: 1,
+        stderr: `${LOOKING}${problemText(
+          "PACCA_INVALID_PYPROJECT",
+          `pacca-requirements: '${pyproject}' is not valid TOML: illegal character in key, at line 1, column 11`,
+          `fix '${pyproject}', then run \`pacca install pacca-requirements\``
+        )}`,
+        stdout: "",
+      }
+    );
+  });
+
+  it("names git and each repository with an install due when git is not on PATH", () => {
+    const { checkouts, sandbox } = installWorkspace([
+      "pacca-cortex-api",
+      "pacca-synapse-ui",
+    ]);
+
+    expect({
+      ...pacca(["install", "cortex-api", "synapse-ui"], {
+        sandbox,
+        env: { ...NODE_22, PATH: toolsBin(sandbox, ["git"]) },
+      }),
+      calls: toolCalls(sandbox, checkouts),
+    }).toStrictEqual({
+      calls: [],
+      status: 1,
+      stderr: `${LOOKING}${problemText(
+        "PACCA_TOOL_MISSING",
+        "git is not on PATH, and `pacca install` needs it for pacca-cortex-api and pacca-synapse-ui",
+        "install git, then run `pacca install pacca-cortex-api pacca-synapse-ui`"
+      )}`,
+      stdout: "",
+    });
+  });
+
   it("removes with --remove only what pacca made, and says so for each repository", () => {
     const repos = [
       "pacca-cortex-api",
@@ -622,6 +669,44 @@ describe("install", () => {
       stdout: rowsOf([
         ["pacca-cortex-api", PYTHON_CURRENT],
         ["pacca-synapse-ui", NODE_INSTALLED],
+      ]),
+    });
+  });
+
+  it("without npm, still installs the Python packages, and fails once, naming each repository that needs npm", () => {
+    const { checkouts, sandbox } = installWorkspace([
+      "pacca-cortex-api",
+      "pacca-cortex-ui",
+      "pacca-synapse-ui",
+    ]);
+
+    const { status, stderr, stdout } = pacca(
+      ["install", "cortex-api", "cortex-ui", "synapse-ui"],
+      { sandbox, env: { ...NODE_22, PATH: toolsBin(sandbox, ["npm"]) } }
+    );
+
+    expect({
+      status,
+      calls: toolCalls(sandbox, checkouts),
+      stderrEnd: stderr.endsWith(
+        problemText(
+          "PACCA_TOOL_MISSING",
+          "npm is not on PATH, and `pacca install` needs it for pacca-cortex-ui and pacca-synapse-ui",
+          "install npm, then run `pacca install pacca-cortex-ui pacca-synapse-ui`"
+        )
+      ),
+      stdout: timeless(stdout),
+    }).toStrictEqual({
+      calls: [
+        "(cwd): node --version",
+        ...PYTHON_CALLS["pacca-cortex-api"],
+      ].toSorted(),
+      status: 1,
+      stderrEnd: true,
+      stdout: rowsOf([
+        ["pacca-cortex-api", PYTHON_INSTALLED],
+        ["pacca-cortex-ui", "Node packages not installed: npm is not on PATH"],
+        ["pacca-synapse-ui", "Node packages not installed: npm is not on PATH"],
       ]),
     });
   });
@@ -772,6 +857,27 @@ describe("install", () => {
     expect(
       stderr.startsWith(`${LOOKING}${notes.join("")}${INSTALLING}`)
     ).toBeTruthy();
+  });
+
+  it("notes only the UIs whose packages it installs", () => {
+    const { checkouts, sandbox } = installWorkspace([
+      "pacca-cortex-ui",
+      "pacca-synapse-ui",
+    ]);
+
+    pacca(["install", "cortex-ui", "synapse-ui"], { env: NODE_22, sandbox });
+    writeFileSync(
+      path.join(checkoutOf(checkouts, "pacca-synapse-ui"), "package.json"),
+      '{ "name": "synapse-ui", "private": true, "version": "1.0.0" }\n'
+    );
+
+    const { stderr } = pacca(["install", "cortex-ui", "synapse-ui"], {
+      sandbox,
+    });
+
+    expect(stderr.split(INSTALLING)[0]).toBe(
+      `${LOOKING}! pacca-synapse-ui's image runs Node 22, but the node on PATH is Node 26, so packages built here may not match the image\n`
+    );
   });
 
   it("runs an install that was cut short again", async () => {

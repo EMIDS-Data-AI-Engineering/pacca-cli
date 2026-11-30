@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -15,7 +16,8 @@ import path from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
-import { STAMP, stampText } from "../domain/install.ts";
+import { outputStateOf, STAMP, stampText } from "../domain/install.ts";
+import type { OutputDir } from "../domain/recipes.ts";
 import {
   finishOutput,
   readOutput,
@@ -44,6 +46,30 @@ const fill = (dir: string, names: readonly string[]) => {
 };
 
 const stampIn = (dir: string) => readFileSync(path.join(dir, STAMP), "utf-8");
+
+const OLD_FINGERPRINT = "b".repeat(64);
+
+const installedIn = (dir: string) => {
+  fill(dir, []);
+  writeFileSync(path.join(dir, STAMP), stampText(OLD_FINGERPRINT, true));
+};
+
+const holdOneFile = (dir: string) => {
+  const held = path.join(dir, "held");
+
+  fill(held, ["index.js"]);
+  chmodSync(held, 0o555);
+
+  onTestFinished(() => {
+    chmodSync(held, 0o755);
+  });
+};
+
+const stateFor = async (
+  checkout: string,
+  dir: OutputDir,
+  fingerprint: string
+) => outputStateOf(await readOutput(checkout, dir), fingerprint);
 
 describe(readOutput, () => {
   it.each([
@@ -120,6 +146,21 @@ describe(startOutput, () => {
     });
   });
 
+  it("leaves a directory it could not empty stale, never current for the inputs it held before", async () => {
+    const checkout = makeCheckout();
+    const modules = path.join(checkout, "node_modules");
+
+    installedIn(modules);
+    holdOneFile(modules);
+
+    await expect(
+      startOutput(checkout, "node_modules", FINGERPRINT)
+    ).rejects.toThrow(/^EACCES: permission denied/u);
+    await expect(
+      stateFor(checkout, "node_modules", OLD_FINGERPRINT)
+    ).resolves.toBe("stale");
+  });
+
   it("makes the directory when there is none", async () => {
     const checkout = makeCheckout();
 
@@ -175,5 +216,20 @@ describe(removeOutput, () => {
     await removeOutput(checkout, ".venv");
 
     expect(existsSync(venv)).toBeFalsy();
+  });
+
+  it("leaves a directory it could not remove stale, never current", async () => {
+    const checkout = makeCheckout();
+    const venv = path.join(checkout, ".venv");
+
+    installedIn(venv);
+    holdOneFile(venv);
+
+    await expect(removeOutput(checkout, ".venv")).rejects.toThrow(
+      /^EACCES: permission denied/u
+    );
+    await expect(stateFor(checkout, ".venv", OLD_FINGERPRINT)).resolves.toBe(
+      "stale"
+    );
   });
 });
