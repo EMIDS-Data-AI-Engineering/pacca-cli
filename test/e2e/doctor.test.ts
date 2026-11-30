@@ -5,17 +5,17 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   binWith,
-  FIXTURE_BIN,
   GIT_VERSION,
   makeCheckouts,
   makeSandbox,
   makeWorkspaceSandbox,
   pacca,
   problemText,
-  REPO_NAMES,
   writeConfig,
 } from "../support/helpers.ts";
 import type { Sandbox } from "../support/helpers.ts";
+import { FIXTURE_BIN } from "../support/real-git.ts";
+import { REPO_NAMES } from "../support/repos.ts";
 
 const UNDER = " ".repeat(13);
 

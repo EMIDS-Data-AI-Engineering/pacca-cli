@@ -47,7 +47,15 @@ export default defineConfig({
     },
     projects: [
       { test: { name: "unit", include: ["src/**/*.test.ts"] } },
-      { test: { name: "e2e", include: ["test/e2e/**/*.test.ts"] } },
+      {
+        test: {
+          name: "e2e",
+          include: ["test/e2e/**/*.test.ts"],
+          globalSetup: ["test/fixture/setup.ts"],
+          // oxlint-disable-next-line landmines-testing/no-flake-masking -- cli-rebuild-prompt.md:754 asks for it: each e2e test starts node and git as processes
+          testTimeout: 30_000,
+        },
+      },
       { test: { name: "invariants", include: ["test/invariants.test.ts"] } },
     ],
   },

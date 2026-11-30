@@ -1,0 +1,78 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+import { REPO_NAMES } from "../support/repos.ts";
+import type { TestRepo } from "../support/repos.ts";
+
+export const TEST_ORG = "TestOrg";
+
+const WITHOUT_LOCAL: ReadonlySet<TestRepo> = new Set([
+  "pacca-container-orchestrator",
+  "pacca-agent-runner",
+]);
+
+const MORE_BRANCHES: Readonly<Partial<Record<TestRepo, readonly string[]>>> = {
+  "pacca-control-plane": ["extra", "legacy"],
+  "pacca-cortex-api": ["feature/x"],
+};
+
+export const branchesOf = (repo: TestRepo) => [
+  "dev",
+  ...(WITHOUT_LOCAL.has(repo) ? [] : ["local"]),
+  ...(MORE_BRANCHES[repo] ?? []),
+];
+
+const FIXED_DATE = "2026-01-01T00:00:00Z";
+
+interface Git {
+  readonly file: string;
+  readonly searchPath: string;
+}
+
+const gitIn =
+  (root: string, { file, searchPath }: Git) =>
+  (cwd: string, args: readonly string[]) =>
+    execFileSync(file, args, {
+      cwd,
+      env: {
+        GIT_AUTHOR_DATE: FIXED_DATE,
+        GIT_AUTHOR_EMAIL: "fixture@pacca.invalid",
+        GIT_AUTHOR_NAME: "pacca fixture",
+        GIT_COMMITTER_DATE: FIXED_DATE,
+        GIT_COMMITTER_EMAIL: "fixture@pacca.invalid",
+        GIT_COMMITTER_NAME: "pacca fixture",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        HOME: root,
+        PATH: searchPath,
+      },
+      stdio: "ignore",
+    });
+
+export const remoteOf = (root: string, repo: TestRepo) =>
+  path.join(root, "remotes", TEST_ORG, `${repo}.git`);
+
+export const buildFixture = (root: string, realGit: Git) => {
+  const git = gitIn(root, realGit);
+
+  for (const repo of REPO_NAMES) {
+    const seed = path.join(root, "seeds", repo);
+    const [dev, ...others] = branchesOf(repo);
+
+    mkdirSync(seed, { recursive: true });
+    git(seed, ["init", "--quiet", `--initial-branch=${dev}`]);
+    writeFileSync(path.join(seed, "README.md"), `# ${repo}\n`);
+    git(seed, ["add", "--all"]);
+    git(seed, ["commit", "--quiet", "--message", `${repo} on dev`]);
+
+    for (const branch of others) {
+      git(seed, ["switch", "--quiet", "--create", branch, "dev"]);
+      writeFileSync(path.join(seed, "BRANCH"), `${branch}\n`);
+      git(seed, ["add", "--all"]);
+      git(seed, ["commit", "--quiet", "--message", `${repo} on ${branch}`]);
+    }
+
+    git(root, ["clone", "--quiet", "--bare", seed, remoteOf(root, repo)]);
+  }
+};

@@ -1,13 +1,10 @@
 import { spawnSync } from "node:child_process";
 import {
-  accessSync,
   chmodSync,
-  constants,
   mkdirSync,
   mkdtempSync,
   realpathSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -15,7 +12,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { onTestFinished } from "vite-plus/test";
+import { inject, onTestFinished } from "vite-plus/test";
+
+import { TEST_ORG } from "../fixture/build.ts";
+import { FIXTURE_BIN, REAL_GIT } from "./real-git.ts";
+import { REPO_NAMES } from "./repos.ts";
 
 export const MAIN = fileURLToPath(
   new URL("../../src/main.ts", import.meta.url)
@@ -23,28 +24,7 @@ export const MAIN = fileURLToPath(
 
 const DOCS = new URL("../../docs/diagnostics.md", import.meta.url).href;
 
-export const FIXTURE_BIN = fileURLToPath(
-  new URL("../fixture/bin", import.meta.url)
-);
-
 export const GIT_VERSION = "2.50.1";
-
-const isExecutableFile = (file: string) => {
-  try {
-    accessSync(file, constants.X_OK);
-  } catch {
-    return false;
-  }
-
-  return statSync(file).isFile();
-};
-
-const REAL_GIT =
-  (process.env.PATH ?? "")
-    .split(path.delimiter)
-    .filter((dir) => dir !== "" && dir !== FIXTURE_BIN)
-    .map((dir) => path.join(dir, "git"))
-    .find((file) => isExecutableFile(file)) ?? "git";
 
 export const problemText = (code: string, why: string, fix: string) =>
   [
@@ -111,22 +91,6 @@ export const writeConfig = (file: string, text: string) => {
 
 export const inWorkspace = () => ({ sandbox: makeWorkspaceSandbox() });
 
-export const REPO_NAMES = [
-  "pacca-control-plane",
-  "pacca-infrastructure",
-  "pacca-cortex-api",
-  "pacca-cortex-ui",
-  "pacca-synapse-api",
-  "pacca-synapse-ui",
-  "pacca-connector-work-items",
-  "pacca-connector-code",
-  "pacca-connector-notifications",
-  "pacca-connector-inference",
-  "pacca-requirements",
-  "pacca-container-orchestrator",
-  "pacca-agent-runner",
-] as const;
-
 export const makeCheckouts = (
   workspace: string,
   repos: readonly string[] = REPO_NAMES
@@ -156,7 +120,13 @@ export const processOptions = ({
   cwd: cwd ?? sandbox.cwd,
   env: Object.fromEntries(
     Object.entries({
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_KEY_0: `url.file://${inject("fixture")}/remotes/.insteadOf`,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_VALUE_0: "https://github.com/",
       HOME: sandbox.home,
+      PACCA_GITHUB_ORG: TEST_ORG,
       PACCA_TEST_GIT_VERSION: GIT_VERSION,
       PACCA_TEST_REAL_GIT: REAL_GIT,
       PATH: [FIXTURE_BIN, process.env.PATH ?? ""].join(path.delimiter),
