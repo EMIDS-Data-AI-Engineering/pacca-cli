@@ -19,6 +19,12 @@ export const EXIT_STATUSES = [
 
 export type ExitStatus = (typeof EXIT_STATUSES)[number]["status"];
 
+export type StopSignal = "SIGINT" | "SIGTERM";
+
+export type StopCause = StopSignal | "stdout-closed";
+
 export const EXIT_STATUS_BY_STOP = {
+  SIGINT: 130,
+  SIGTERM: 143,
   "stdout-closed": 141,
-} as const satisfies Record<string, ExitStatus>;
+} as const satisfies Record<StopCause, ExitStatus>;

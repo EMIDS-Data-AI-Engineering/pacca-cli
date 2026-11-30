@@ -14,7 +14,7 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { PaccaError } from "../domain/problems.ts";
 import type { Env } from "../domain/settings.ts";
-import { createRunner, findOnPath } from "./run.ts";
+import { createChildren, createRunner, findOnPath } from "./run.ts";
 
 const makeRoot = () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "pacca-run-")));
@@ -51,6 +51,7 @@ const runnerIn = (
 
   const runner = createRunner({
     quiet,
+    children: createChildren(),
     env: { ...env, PATH: bin },
     stderr: {
       write: (text: string | Uint8Array) => {
@@ -66,6 +67,7 @@ const runnerIn = (
 
 const runnerOn = (searchPath: string) =>
   createRunner({
+    children: createChildren(),
     env: { PATH: searchPath },
     quiet: false,
     stderr: { write: () => true },

@@ -18,6 +18,14 @@
 #                               so that no test asks a real server.
 #   PACCA_TEST_DOCKER_PS_FORM   `array` prints ps rows as one array, as older
 #                               compose versions do, rather than one per line
+#   PACCA_TEST_DOCKER_SLOW      make one compose subcommand nap for 30 seconds:
+#                               config, ps, or logs. Once its traps are set, it
+#                               writes its pid to <state>/napping. It writes
+#                               each SIGINT or SIGTERM it gets to <state>/signals
+#                               and exits 1. `logs` naps after its lines, and
+#                               prints another line each round.
+#   PACCA_TEST_DOCKER_IGNORE_TERM
+#                               a napping call writes SIGTERM down and goes on
 #
 # After a failed `compose up`, ps reports backend restarting with exit status 1.
 
@@ -47,6 +55,30 @@ log_call() {
 
   printf '%s\n' "$record" >>"$PACCA_TEST_DOCKER_LOG"
   rmdir "$lock" 2>/dev/null
+}
+
+nap() {
+  [ "$PACCA_TEST_DOCKER_SLOW" = "$1" ] || return 0
+
+  mkdir -p "$PACCA_TEST_DOCKER_STATE"
+  signals="$PACCA_TEST_DOCKER_STATE/signals"
+  trap 'echo INT >>"$signals"; exit 1' INT
+  if [ -n "$PACCA_TEST_DOCKER_IGNORE_TERM" ]; then
+    trap 'echo TERM >>"$signals"' TERM
+  else
+    trap 'echo TERM >>"$signals"; exit 1' TERM
+  fi
+  echo "$$" >"$PACCA_TEST_DOCKER_STATE/napping"
+
+  # A trap runs only once the command in front of it ends, so the nap is made
+  # of short sleeps.
+  rounds=0
+  while [ "$rounds" -lt 600 ]; do
+    [ -z "$2" ] || printf '%s\n' "$2"
+    sleep 0.05
+    rounds=$((rounds + 1))
+  done
+  trap - INT TERM
 }
 
 daemon_down() {
@@ -225,6 +257,8 @@ logs() {
       fi
     done
   done
+
+  nap logs "still listening"
 }
 
 compose() {
@@ -265,8 +299,14 @@ compose() {
   fi
 
   case $subcommand in
-  config) config ;;
-  ps) ps ;;
+  config)
+    nap config
+    config
+    ;;
+  ps)
+    nap ps
+    ps
+    ;;
   up) up ;;
   down)
     daemon_down && exit 1

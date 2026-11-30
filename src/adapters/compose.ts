@@ -58,7 +58,13 @@ export const openStack = async ({
 
   const compose = async (
     args: readonly string[],
-    forward?: (text: string) => void
+    {
+      forward,
+      ownsTerminal = false,
+    }: {
+      readonly forward?: ((text: string) => void) | undefined;
+      readonly ownsTerminal?: boolean;
+    } = {}
   ) =>
     await runner.run(
       "docker",
@@ -67,6 +73,7 @@ export const openStack = async ({
         ...at,
         env,
         forward,
+        ownsTerminal,
       }
     );
 
@@ -149,7 +156,11 @@ export const openStack = async ({
     },
     logs: async (call: LogsCall, forward?: (text: string) => void) => {
       const args = logsArgs(call);
-      const ran = await compose(args, forward);
+
+      const ran = await compose(args, {
+        forward,
+        ownsTerminal: call.follow,
+      });
 
       if (ran.code !== 0) {
         throw await failed(args, ran);

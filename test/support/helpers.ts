@@ -211,20 +211,42 @@ const textOf = (stream: NodeJS.ReadableStream) => {
   return () => chunks.join("");
 };
 
-export const paccaInBackground = async (
+/**
+ * Starts pacca without waiting for it, so that a test can signal it or close
+ * its stdout. With `detached`, pacca leads a process group of its own, which a
+ * test signals as a terminal's Ctrl-C would: pacca and its children at once.
+ */
+export const startPacca = (
   args: readonly string[],
-  run: Run = {}
+  run: Run = {},
+  { detached = false }: { readonly detached?: boolean } = {}
 ) => {
   const child = spawn(process.execPath, [MAIN, ...args], {
     ...processOptions(run),
+    detached,
     stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  onTestFinished(() => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+    }
   });
 
   const stdout = textOf(child.stdout);
   const stderr = textOf(child.stderr);
 
-  await once(child, "close");
-  keptSecret(stdout(), stderr());
+  const finish = async () => {
+    await once(child, "close");
+    keptSecret(stdout(), stderr());
 
-  return { status: child.exitCode, stderr: stderr(), stdout: stdout() };
+    return { status: child.exitCode, stderr: stderr(), stdout: stdout() };
+  };
+
+  return { child, finished: finish() };
 };
+
+export const paccaInBackground = async (
+  args: readonly string[],
+  run: Run = {}
+) => await startPacca(args, run).finished;

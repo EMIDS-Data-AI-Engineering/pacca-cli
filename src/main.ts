@@ -6,6 +6,7 @@ const host: Host = {
   args: process.argv.slice(2),
   cwd: process.cwd(),
   env: { ...process.env },
+  exit: (status) => process.exit(status),
   kill: (pid, signal) => {
     process.kill(pid, signal);
   },

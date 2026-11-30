@@ -8,9 +8,11 @@ import { status } from "../actions/status.ts";
 import type { Host } from "../adapters/host.ts";
 import { aliveBy, takeLock } from "../adapters/lock.ts";
 import { watchPipes } from "../adapters/output.ts";
-import { createRunner } from "../adapters/run.ts";
-import type { Runner } from "../adapters/run.ts";
+import { createChildren, createRunner } from "../adapters/run.ts";
+import type { Children, Runner } from "../adapters/run.ts";
 import { readConfig } from "../adapters/saved.ts";
+import { createStopper } from "../adapters/stop.ts";
+import type { Stopper } from "../adapters/stop.ts";
 import { hasColour, streamStyles } from "../adapters/terminal.ts";
 import { chooseWorkspace } from "../adapters/workspace.ts";
 import { createCatalog } from "../diagnostics/catalog.ts";
@@ -20,7 +22,6 @@ import type { CommandName, Tolerable } from "../domain/commands.ts";
 import { renderDoctor } from "../domain/doctor-view.ts";
 import { failed, renderEnvelope, succeeded } from "../domain/envelope.ts";
 import type { Json } from "../domain/envelope.ts";
-import { EXIT_STATUS_BY_STOP } from "../domain/exit.ts";
 import { noteLine } from "../domain/lines.ts";
 import { clearedText } from "../domain/lock.ts";
 import { exitStatusOf, PaccaError } from "../domain/problems.ts";
@@ -210,9 +211,16 @@ const execute =
   (
     host: Pick<Host, "cwd" | "env" | "kill" | "pid" | "stderr">,
     {
+      children,
       finish,
+      stopper,
       toStdout,
-    }: { readonly finish: Finish; readonly toStdout: (text: string) => void }
+    }: {
+      readonly children: Children;
+      readonly finish: Finish;
+      readonly stopper: Stopper;
+      readonly toStdout: (text: string) => void;
+    }
   ) =>
   async (invocation: Invocation) => {
     const config = await readConfig(host.env);
@@ -227,6 +235,7 @@ const execute =
     const prepared = prepare(invocation, { config, workspace, env: host.env });
 
     const runner = createRunner({
+      children,
       env: host.env,
       quiet: invocation.globals.quiet,
       stderr: host.stderr,
@@ -244,6 +253,10 @@ const execute =
             workspace: workspaceDir(prepared.workspace),
           })
         : null;
+
+    if (lock !== null) {
+      stopper.hold(lock);
+    }
 
     if (lock !== null && lock.cleared !== null && !invocation.globals.quiet) {
       host.stderr.write(
@@ -275,7 +288,9 @@ export const runCli = async (
     | "args"
     | "cwd"
     | "env"
+    | "exit"
     | "kill"
+    | "onStopSignal"
     | "pid"
     | "setExitStatus"
     | "stderr"
@@ -283,8 +298,19 @@ export const runCli = async (
   >,
   docsFile: URL
 ) => {
+  const children = createChildren();
+
+  const stopper = createStopper({
+    children,
+    exit: host.exit,
+    stderr: host.stderr,
+    stdout: host.stdout,
+  });
+
+  host.onStopSignal(stopper.stop);
+
   const { toStdout } = watchPipes(host, () => {
-    host.setExitStatus(EXIT_STATUS_BY_STOP["stdout-closed"]);
+    stopper.stop("stdout-closed");
   });
 
   const { command, json } = scanArgs(host.args);
@@ -340,7 +366,7 @@ export const runCli = async (
       stderr: host.stderr,
       stdout: host.stdout,
     },
-    execute(host, { finish, toStdout })
+    execute(host, { children, finish, stopper, toStdout })
   );
 
   try {

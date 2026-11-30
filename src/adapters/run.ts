@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
+import { constants as system } from "node:os";
 import path from "node:path";
 
 import type { Variant } from "../domain/commands.ts";
@@ -71,6 +73,74 @@ const keepTail = () => {
 
 type Writer = Pick<NodeJS.WritableStream, "write">;
 
+const haltForever = async () => {
+  await once(new EventTarget(), "never");
+};
+
+const childStatus = ({ exitCode, signalCode }: ChildProcess) =>
+  exitCode ?? 128 + (signalCode === null ? 0 : system.signals[signalCode]);
+
+const hasExited = ({ exitCode, signalCode }: ChildProcess) =>
+  exitCode !== null || signalCode !== null;
+
+/**
+ * The children still running. Once `stop` is called, no child starts, and a
+ * child that ends never hands its result back, so that no step goes on and
+ * nothing reports the stopped child as a failure. `idle` resolves once no
+ * child runs, with the exit status of the last child that owned the terminal.
+ */
+export const createChildren = () => {
+  const running = new Map<ChildProcess, boolean>();
+  const events = new EventTarget();
+  let stopped = false;
+  let terminalStatus: number | null = null;
+
+  return {
+    idle: async () => {
+      if (running.size > 0) {
+        await once(events, "idle");
+      }
+
+      return terminalStatus;
+    },
+    isStopped: () => stopped,
+    ownsTerminal: () => [...running.values()].includes(true),
+    send: (signal: "SIGKILL" | "SIGTERM") => {
+      for (const child of running.keys()) {
+        if (!hasExited(child)) {
+          child.kill(signal);
+        }
+      }
+    },
+    stop: () => {
+      stopped = true;
+    },
+    track: async (child: ChildProcess, ownsTerminal: boolean) => {
+      running.set(child, ownsTerminal);
+
+      try {
+        await once(child, "close");
+      } finally {
+        running.delete(child);
+
+        if (ownsTerminal) {
+          terminalStatus = childStatus(child);
+        }
+
+        if (running.size === 0) {
+          events.dispatchEvent(new Event("idle"));
+        }
+      }
+
+      if (stopped) {
+        await haltForever();
+      }
+    },
+  };
+};
+
+export type Children = ReturnType<typeof createChildren>;
+
 export type CallEnv = Env & { readonly PATH?: never };
 
 type Forward = (text: string) => void;
@@ -83,10 +153,12 @@ const withoutCheckoutVariables = (env: Env) =>
   );
 
 export const createRunner = ({
+  children,
   env,
   quiet,
   stderr,
 }: {
+  readonly children: Children;
   readonly env: Env;
   readonly quiet: boolean;
   readonly stderr: Writer;
@@ -102,11 +174,13 @@ export const createRunner = ({
       extra,
       forward,
       mode,
+      ownsTerminal,
     }: {
       readonly cwd: string;
       readonly extra: CallEnv;
       readonly forward: Forward | undefined;
       readonly mode: StderrMode;
+      readonly ownsTerminal: boolean;
     }
   ) => {
     const child = spawn(file, args, {
@@ -137,7 +211,7 @@ export const createRunner = ({
       }
     });
 
-    await once(child, "close");
+    await children.track(child, ownsTerminal);
 
     return {
       stdout,
@@ -157,15 +231,21 @@ export const createRunner = ({
         forward,
         variant,
         env: extra = {},
+        ownsTerminal = false,
         stderr: mode = "stream",
       }: {
         readonly cwd: string;
         readonly variant: Variant;
         readonly env?: CallEnv;
         readonly forward?: Forward | undefined;
+        readonly ownsTerminal?: boolean;
         readonly stderr?: StderrMode;
       }
     ) => {
+      if (children.isStopped()) {
+        await haltForever();
+      }
+
       const file = await findOnPath(program, env.PATH);
 
       if (file === null) {
@@ -180,8 +260,13 @@ export const createRunner = ({
           extra,
           forward,
           mode,
+          ownsTerminal,
         });
       } catch (error) {
+        if (children.isStopped()) {
+          await haltForever();
+        }
+
         throw new Error(`could not start ${program} in '${cwd}'`, {
           cause: error,
         });
