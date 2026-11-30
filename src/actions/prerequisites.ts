@@ -1,4 +1,5 @@
 import { readDocker } from "../adapters/docker.ts";
+import { readGitVersion } from "../adapters/git.ts";
 import type { Runner } from "../adapters/run.ts";
 import type { Variant } from "../domain/commands.ts";
 import { doneLine } from "../domain/lines.ts";
@@ -6,28 +7,45 @@ import { PaccaError } from "../domain/problems.ts";
 import type { Problem } from "../domain/problems.ts";
 import type { Styles } from "../domain/styles.ts";
 
-/**
- * Stops the run unless docker is on PATH, its daemon answers, and its compose
- * plugin is version 2 or later, then says which versions it found. A server
- * version docker does not give is left out of the line.
- */
-export const checkDocker = async ({
-  cwd,
-  runner,
-  say,
-  variant,
-}: {
+interface Prerequisite {
+  readonly found: readonly string[];
+  readonly problems: readonly Problem[];
+}
+
+interface At {
   readonly cwd: string;
   readonly runner: Runner;
-  readonly say: (line: (styles: Styles) => string) => void;
   readonly variant: Variant;
-}) => {
+}
+
+const gitFound = async ({ cwd, runner, variant }: At) => {
+  const { found, version } = await readGitVersion(runner, { cwd, variant });
+
+  if (found === null) {
+    return {
+      found: [],
+      problems: [
+        { variant, code: "PACCA_TOOL_MISSING", repos: [], tool: "git" },
+      ],
+    } satisfies Prerequisite;
+  }
+
+  return {
+    found: [version === null ? "git" : `git ${version}`],
+    problems: [],
+  } satisfies Prerequisite;
+};
+
+const dockerFound = async ({ cwd, runner, variant }: At) => {
   const docker = await readDocker(runner, { cwd, variant });
 
   if (docker.found === null) {
-    throw new PaccaError([
-      { variant, code: "PACCA_TOOL_MISSING", repos: [], tool: "docker" },
-    ]);
+    return {
+      found: [],
+      problems: [
+        { variant, code: "PACCA_TOOL_MISSING", repos: [], tool: "docker" },
+      ],
+    } satisfies Prerequisite;
   }
 
   const { daemon, plugin, server } = docker;
@@ -42,17 +60,54 @@ export const checkDocker = async ({
       tool: "docker compose",
     } satisfies Problem;
 
-    throw new PaccaError(daemon ? [missing] : [missing, down]);
+    return {
+      found: [],
+      problems: daemon ? [missing] : [missing, down],
+    } satisfies Prerequisite;
   }
 
   if (!daemon) {
-    throw new PaccaError([down]);
+    return { found: [], problems: [down] } satisfies Prerequisite;
   }
 
-  const found = [
-    server === null ? "docker" : `docker ${server}`,
-    `docker compose ${plugin.version}`,
-  ];
+  return {
+    found: [
+      server === null ? "docker" : `docker ${server}`,
+      `docker compose ${plugin.version}`,
+    ],
+    problems: [],
+  } satisfies Prerequisite;
+};
 
-  say((styles) => doneLine(found.join(", "), styles));
+const CHECKS = { docker: dockerFound, git: gitFound } as const;
+
+export type PrerequisiteTool = keyof typeof CHECKS;
+
+/**
+ * Stops the run unless every tool given is there: git on PATH, or docker on
+ * PATH with a daemon that answers and a compose plugin of version 2 or later.
+ * Every missing tool is reported together. Otherwise says the versions found
+ * on one line, leaving out a version the tool does not give.
+ */
+export const checkPrerequisites = async ({
+  say,
+  tools,
+  ...at
+}: At & {
+  readonly say: (line: (styles: Styles) => string) => void;
+  readonly tools: readonly PrerequisiteTool[];
+}) => {
+  const checked = await Promise.all(
+    tools.map(async (tool) => await CHECKS[tool](at))
+  );
+
+  const [first, ...rest] = checked.flatMap<Problem>(({ problems }) => problems);
+
+  if (first !== undefined) {
+    throw new PaccaError([first, ...rest]);
+  }
+
+  say((styles) =>
+    doneLine(checked.flatMap(({ found }) => found).join(", "), styles)
+  );
 };

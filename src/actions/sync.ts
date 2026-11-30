@@ -2,7 +2,7 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 
 import { exists } from "../adapters/files.ts";
-import { createGit, readGitVersion, showGitTails } from "../adapters/git.ts";
+import { createGit, showGitTails } from "../adapters/git.ts";
 import type { Git, Retrying } from "../adapters/git.ts";
 import { declaresPackages } from "../adapters/install-files.ts";
 import { pointLink, readLinkSlot, linkFile } from "../adapters/links.ts";
@@ -12,6 +12,7 @@ import {
   makeWorkspaceDir,
   refuseNewWorkspace,
 } from "../adapters/workspace.ts";
+import type { Variant } from "../domain/commands.ts";
 import { plural, shellCommand } from "../domain/format.ts";
 import { gitWords } from "../domain/git-words.ts";
 import { packagesNote } from "../domain/install-view.ts";
@@ -36,6 +37,7 @@ import { rowWidths, syncRowLine } from "../domain/sync-view.ts";
 import type { WorkspaceLookup } from "../domain/workspace.ts";
 import { shownPath } from "../utils/paths.ts";
 import { mapInPool } from "../utils/pool.ts";
+import { checkPrerequisites } from "./prerequisites.ts";
 
 const VARIANT = "sync";
 
@@ -43,7 +45,7 @@ const STEPS = 2;
 
 type Say = (line: (styles: Styles) => string) => void;
 
-interface SyncInput {
+export interface SyncInput {
   readonly beforeStep: () => Promise<void>;
   readonly pid: number;
   readonly repos: readonly RepoName[];
@@ -65,10 +67,12 @@ const fetchOne = async (
   {
     git,
     settings,
+    variant,
     workspace,
   }: {
     readonly git: Git;
     readonly settings: Settings;
+    readonly variant: Variant;
     readonly workspace: string;
   },
   repo: RepoName
@@ -81,7 +85,7 @@ const fetchOne = async (
       {
         code: "PACCA_LINK_BLOCKED",
         link: linkFile(workspace, repo),
-        variant: VARIANT,
+        variant,
       },
     ]);
   }
@@ -92,9 +96,9 @@ const fetchOne = async (
         {
           dir,
           repo,
+          variant,
           code: "PACCA_CLONE_UNUSABLE",
           reason: { kind: "not-repository" },
-          variant: VARIANT,
         },
       ]);
     }
@@ -130,7 +134,7 @@ const fetchOne = async (
         ...decision.missing,
         repo,
         code: "PACCA_BRANCH_MISSING",
-        variant: VARIANT,
+        variant,
       },
     ]);
   }
@@ -144,7 +148,11 @@ const fetchOne = async (
 };
 
 const findCheckout = async (
-  { git, say }: { readonly git: Git; readonly say: Say },
+  {
+    git,
+    say,
+    variant,
+  }: { readonly git: Git; readonly say: Say; readonly variant: Variant },
   { dir, repo, target }: Fetched,
   cwd: string
 ) => {
@@ -181,17 +189,17 @@ const findCheckout = async (
         ? {
             dir,
             repo,
+            variant,
             branch: target.branch,
             code: "PACCA_NO_CHECKOUT",
             reason: plan.reason,
-            variant: VARIANT,
           }
         : {
             dir,
             repo,
+            variant,
             code: "PACCA_CLONE_UNUSABLE",
             reason: { branch: target.branch, kind: "missing-branch" },
-            variant: VARIANT,
           },
     ]);
   }
@@ -225,11 +233,12 @@ const syncOne = async (
     readonly git: Git;
     readonly pid: number;
     readonly say: Say;
+    readonly variant: Variant;
     readonly workspace: string;
   },
   fetched: Fetched
 ) => {
-  const { git, workspace } = context;
+  const { git, variant, workspace } = context;
   const { previous, repo, target } = fetched;
   const found = await findCheckout(context, fetched, context.cwd);
   const checkout = await realpath(await git.topLevelOf(repo, found));
@@ -269,10 +278,10 @@ const syncOne = async (
       throw new PaccaError([
         {
           repo,
+          variant,
           code: "PACCA_CLONE_UNUSABLE",
           dir: fetched.dir,
           reason: { branch: target.branch, kind: "missing-branch" },
-          variant: VARIANT,
         },
       ]);
     }
@@ -337,61 +346,39 @@ const retryNote =
     );
   };
 
+const chosenOf = (chosen: WorkspaceLookup["chosen"]) => {
+  if (chosen === null) {
+    throw new Error("a sync ran with no workspace chosen");
+  }
+
+  return chosen;
+};
+
+/** The title of the step that syncs, naming the workspace and its branches. */
+export const syncTitle = (
+  { chosen, cwd }: WorkspaceLookup,
+  { branch, fallback }: Pick<Settings, "branch" | "fallback">
+) =>
+  `Syncing repositories into ${shownPath(chosenOf(chosen).dir, cwd)} (branch: ${branch}, fallback: ${fallback})`;
+
 /**
  * Clones or updates each chosen repository and points its link at the
- * checkout of its target branch. Phase 1 reaches origin for every repository,
- * the first alone and the rest some at a time, and changes no checkout. When
- * the first cannot reach origin, the rest are not tried, so that a credential
- * prompt appears only once. When any repository fails phase 1, every failure
- * is reported and nothing else runs.
+ * checkout of its target branch, making the workspace first when it is new
+ * and taking the lock. Phase 1 reaches origin for every repository, the first
+ * alone and the rest some at a time, and changes no checkout. When the first
+ * cannot reach origin, the rest are not tried, so that a credential prompt
+ * appears only once. When any repository fails phase 1, every failure is
+ * reported and nothing else runs.
  * Phase 2 then works through the repositories one at a time in table order,
  * and hands each one's row to `row` as soon as it is done.
  */
-export const syncRepos = async (
-  input: SyncInput,
+export const syncWorkspace = async (
+  input: SyncInput & { readonly variant: Variant },
   row: (line: (styles: Styles) => string) => void
 ) => {
-  const { chosen, cwd } = input.workspace;
-  const { branch, fallback, jobs } = input.settings;
-
-  if (chosen === null) {
-    throw new Error("`pacca sync` ran with no workspace chosen");
-  }
-
-  await refuseNewWorkspace(chosen);
-
-  input.say((styles) =>
-    stepHeader(
-      { count: STEPS, index: 1, title: "Checking prerequisites" },
-      styles
-    )
-  );
-
-  const { found, version } = await readGitVersion(input.runner, {
-    cwd,
-    variant: VARIANT,
-  });
-
-  if (found === null) {
-    throw new PaccaError([
-      { code: "PACCA_TOOL_MISSING", repos: [], tool: "git", variant: VARIANT },
-    ]);
-  }
-
-  input.say((styles) =>
-    doneLine(version === null ? "git" : `git ${version}`, styles)
-  );
-
-  input.say((styles) =>
-    stepHeader(
-      {
-        count: STEPS,
-        index: 2,
-        title: `Syncing repositories into ${shownPath(chosen.dir, cwd)} (branch: ${branch}, fallback: ${fallback})`,
-      },
-      styles
-    )
-  );
+  const chosen = chosenOf(input.workspace.chosen);
+  const { cwd } = input.workspace;
+  const { branch, jobs } = input.settings;
 
   if (chosen.state !== "workspace") {
     await makeWorkspaceDir(chosen);
@@ -407,13 +394,18 @@ export const syncRepos = async (
   const git = createGit(input.runner, {
     cwd: chosen.dir,
     onRetry: retryNote(input.say, width),
-    variant: VARIANT,
+    variant: input.variant,
   });
 
   const fetchRepo = async (repo: RepoName) => {
     try {
       return await fetchOne(
-        { git, settings: input.settings, workspace: chosen.dir },
+        {
+          git,
+          settings: input.settings,
+          variant: input.variant,
+          workspace: chosen.dir,
+        },
         repo
       );
     } catch (error) {
@@ -483,6 +475,7 @@ export const syncRepos = async (
     beforeStep: input.beforeStep,
     pid: input.pid,
     say: input.say,
+    variant: input.variant,
     workspace: chosen.dir,
   };
 
@@ -512,4 +505,40 @@ export const syncRepos = async (
   }
 
   return outcome([]);
+};
+
+/** `pacca sync`: checks for git, then syncs the workspace. */
+export const syncRepos = async (
+  input: SyncInput,
+  row: (line: (styles: Styles) => string) => void
+) => {
+  await refuseNewWorkspace(chosenOf(input.workspace.chosen));
+
+  input.say((styles) =>
+    stepHeader(
+      { count: STEPS, index: 1, title: "Checking prerequisites" },
+      styles
+    )
+  );
+
+  await checkPrerequisites({
+    cwd: input.workspace.cwd,
+    runner: input.runner,
+    say: input.say,
+    tools: ["git"],
+    variant: VARIANT,
+  });
+
+  input.say((styles) =>
+    stepHeader(
+      {
+        count: STEPS,
+        index: 2,
+        title: syncTitle(input.workspace, input.settings),
+      },
+      styles
+    )
+  );
+
+  return await syncWorkspace({ ...input, variant: VARIANT }, row);
 };

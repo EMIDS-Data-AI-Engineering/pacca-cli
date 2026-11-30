@@ -3,6 +3,7 @@ import { readRepoStatus } from "../adapters/repo-status.ts";
 import type { Runner } from "../adapters/run.ts";
 import { workspaceFlag } from "../adapters/workspace.ts";
 import type { Branch } from "../domain/branch.ts";
+import type { Variant } from "../domain/commands.ts";
 import { halfRunning } from "../domain/half-running.ts";
 import { settled } from "../domain/problems.ts";
 import { REPOS } from "../domain/repos.ts";
@@ -23,15 +24,23 @@ interface StatusInput {
   readonly workspace: WorkspaceLookup;
 }
 
-export const status = async ({
-  config,
+/**
+ * Reads each repository's link, layout, and worktrees, some at a time, and
+ * stops at the first repository git cannot read. Gives the repositories read
+ * before it, in table order, and its problems.
+ */
+export const readRepos = async ({
+  dir,
   repos,
   runner,
-  settings,
-  workspace,
-}: StatusInput) => {
-  const dir = workspaceDir(workspace);
-  const git = createGit(runner, { cwd: dir, variant: "status" });
+  variant,
+}: {
+  readonly dir: string;
+  readonly repos: readonly RepoName[];
+  readonly runner: Runner;
+  readonly variant: Variant;
+}) => {
+  const git = createGit(runner, { variant, cwd: dir });
 
   const reads = await mapInPool(
     repos.length === 0 ? REPOS : repos,
@@ -42,20 +51,37 @@ export const status = async ({
   const stop = reads.findIndex((read) => "problems" in read);
   const failure = reads[stop];
 
-  const read = {
-    branch: settings.branch,
-    fallback: settings.fallback,
+  return {
+    problems:
+      failure !== undefined && "problems" in failure ? failure.problems : [],
     repos: (stop === -1 ? reads : reads.slice(0, stop)).flatMap((each) =>
       "value" in each ? [each.value] : []
     ),
+  };
+};
+
+export const status = async ({
+  config,
+  repos,
+  runner,
+  settings,
+  workspace,
+}: StatusInput) => {
+  const dir = workspaceDir(workspace);
+  const found = await readRepos({ dir, repos, runner, variant: "status" });
+
+  const read = {
+    branch: settings.branch,
+    fallback: settings.fallback,
+    repos: found.repos,
     workspace: dir,
   };
 
-  if (failure !== undefined && "problems" in failure) {
-    showGitTails(runner, failure.problems);
+  if (found.problems.length > 0) {
+    showGitTails(runner, found.problems);
 
     return {
-      problems: failure.problems,
+      problems: found.problems,
       value: { ...read, hints: [] } satisfies StatusResult,
     };
   }

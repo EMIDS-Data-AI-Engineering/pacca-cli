@@ -27,7 +27,7 @@ import type { WorkspaceLookup } from "../domain/workspace.ts";
 import { requireCheckouts } from "./checkouts.ts";
 import { checkComposeFile } from "./compose-check.ts";
 import { prepareEnvFiles } from "./env-files.ts";
-import { checkDocker } from "./prerequisites.ts";
+import { checkPrerequisites } from "./prerequisites.ts";
 
 type Say = (line: (styles: Styles) => string) => void;
 
@@ -64,29 +64,22 @@ export const planOf = async (config: Stack) => {
   );
 };
 
-const buildImages = async ({
-  migrations,
-  runner,
-  say,
-  stack,
-  variant,
-}: {
-  readonly migrations: readonly Migration[];
-  readonly runner: Runner;
-  readonly say: Say;
-  readonly stack: ComposeStack;
-  readonly variant: Variant;
-}) => {
-  const services = migrations.map(({ service }) => service);
-
-  if (services.length === 0) {
-    say((styles) =>
-      noteLine("no service has migrations, so no image is built", styles)
-    );
-
-    return;
-  }
-
+/**
+ * Builds the images of the services named, or of every service when none is
+ * named, and stops the run when the build fails.
+ */
+export const composeBuild = async (
+  {
+    runner,
+    stack,
+    variant,
+  }: {
+    readonly runner: Runner;
+    readonly stack: ComposeStack;
+    readonly variant: Variant;
+  },
+  services: readonly string[]
+) => {
   const args = ["build", ...services];
   const ran = await stack.step(args);
 
@@ -104,7 +97,30 @@ const buildImages = async ({
       },
     ]);
   }
+};
 
+const buildImages = async ({
+  migrations,
+  say,
+  ...input
+}: {
+  readonly migrations: readonly Migration[];
+  readonly runner: Runner;
+  readonly say: Say;
+  readonly stack: ComposeStack;
+  readonly variant: Variant;
+}) => {
+  const services = migrations.map(({ service }) => service);
+
+  if (services.length === 0) {
+    say((styles) =>
+      noteLine("no service has migrations, so no image is built", styles)
+    );
+
+    return;
+  }
+
+  await composeBuild(input, services);
   say((styles) => doneLine(`built ${listOf(services)}`, styles));
 };
 
@@ -379,7 +395,13 @@ export const migrate = async ({
   await requireCheckouts(dir, VARIANT);
 
   step("Checking prerequisites");
-  await checkDocker({ runner, say, cwd: dir, variant: VARIANT });
+  await checkPrerequisites({
+    runner,
+    say,
+    cwd: dir,
+    tools: ["docker"],
+    variant: VARIANT,
+  });
 
   step("Checking the compose file");
 
