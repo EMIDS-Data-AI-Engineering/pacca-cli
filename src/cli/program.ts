@@ -6,6 +6,7 @@ import { doctor } from "../actions/doctor.ts";
 import { install, removeInstalls } from "../actions/install.ts";
 import { link } from "../actions/link.ts";
 import { readLogs, showLogs } from "../actions/logs.ts";
+import { migrate } from "../actions/migrate.ts";
 import { ps } from "../actions/ps.ts";
 import { status } from "../actions/status.ts";
 import { syncRepos } from "../actions/sync.ts";
@@ -30,6 +31,7 @@ import type { Json } from "../domain/envelope.ts";
 import { noteLine } from "../domain/lines.ts";
 import { renderLink } from "../domain/link-view.ts";
 import { clearedText } from "../domain/lock.ts";
+import { renderMigrate } from "../domain/migrate-view.ts";
 import { exitStatusOf, PaccaError } from "../domain/problems.ts";
 import type { Problem, Problems } from "../domain/problems.ts";
 import { renderPs } from "../domain/ps-view.ts";
@@ -232,6 +234,12 @@ const ACTIONS: Actions = {
     } else {
       await showLogs(input, context.toStdout);
     }
+  },
+  migrate: async (context, finish) => {
+    finish(
+      { ...(await migrate(context)), resultOnFailure: "leave-out" },
+      renderMigrate
+    );
   },
   ps: async (context, finish) => {
     finish({ ...(await ps(context)), resultOnFailure: "leave-out" }, renderPs);

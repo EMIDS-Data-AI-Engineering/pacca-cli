@@ -27,6 +27,8 @@
 #   PACCA_TEST_DOCKER_COMMANDS  'service=word,word ...', each service's command,
 #                               as config prints it. Every other service's
 #                               command is null. Words hold no space or comma.
+#   PACCA_TEST_DOCKER_ENV_FILES 'service=name ...', an optional env file beside
+#                               the compose file that frontend or mail reads
 #   PACCA_TEST_DOCKER_PS_FORM   `array` prints ps rows as one array, as older
 #                               compose versions do, rather than one per line
 #   PACCA_TEST_DOCKER_SLOW      make one compose subcommand nap for 30 seconds:
@@ -206,6 +208,18 @@ env_file() {
   printf '"env_file":[{"path":%s,"required":false}],' "$(json "$(dirname "$file")/$1")"
 }
 
+# The env files PACCA_TEST_DOCKER_ENV_FILES gives a service.
+more_env_files() {
+  files=
+  for pair in $PACCA_TEST_DOCKER_ENV_FILES; do
+    if [ "${pair%%=*}" = "$1" ]; then
+      one=$(printf '{"path":%s,"required":false}' "$(json "$(dirname "$file")/${pair#*=}")")
+      files="${files:+$files,}$one"
+    fi
+  done
+  [ -z "$files" ] || printf '"env_file":[%s],' "$files"
+}
+
 config() {
   if [ "$PACCA_TEST_DOCKER_FAIL" = "config" ]; then
     echo "yaml: line 3: mapping values are not allowed in this context" >&2
@@ -233,8 +247,9 @@ config() {
   mounted PACCA_CORTEX_API_DIR pacca-cortex-api
   printf '},'
   built frontend PACCA_CORTEX_UI_DIR pacca-cortex-ui
+  more_env_files frontend
   printf '"image":null},'
-  printf '"mail":{%s%s"image":"maildev/maildev"},' "$(commanded mail)" "$(published mail)"
+  printf '"mail":{%s%s%s"image":"maildev/maildev"},' "$(commanded mail)" "$(published mail)" "$(more_env_files mail)"
   printf '"postgres":{%s"environment":{"POSTGRES_PASSWORD":"hunter2"},"healthcheck":{"test":["CMD","pg_isready"]},"image":"pgvector/pgvector:pg16","volumes":[{"type":"volume","source":"postgres_data","target":"/var/lib/postgresql/data","volume":{}}]},' "$(commanded postgres)"
   printf '"synapse":{%s%s"image":"synapse-ui"},' "$(commanded synapse)" "$(published synapse)"
   built synapse_backend PACCA_SYNAPSE_API_DIR pacca-synapse-api

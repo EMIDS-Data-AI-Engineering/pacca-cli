@@ -32,12 +32,14 @@ export const TOOLS = {
   },
   openssl: {
     missing: "openssl is not on PATH",
+    purpose: "to make the session key",
     product: "openssl",
     install: "https://openssl-library.org/source/",
     neededBy: SESSION_KEY,
   },
   python3: {
     missing: "python3 is not on PATH",
+    purpose: "to make the session key",
     product: "python3",
     install: "https://www.python.org/downloads/",
     neededBy: SESSION_KEY,
@@ -74,6 +76,7 @@ export const TOOLS = {
     readonly missing: string;
     readonly neededBy: string;
     readonly product: string;
+    readonly purpose?: string;
   }
 >;
 

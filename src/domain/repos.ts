@@ -56,6 +56,13 @@ const CHECKOUT_VARIABLE = /^PACCA_[A-Z0-9_]+_DIR$/u;
 export const isCheckoutVariable = (name: string) =>
   CHECKOUT_VARIABLE.test(name);
 
+/**
+ * The repository a checkout variable names, read back from `PACCA_<X>_DIR`
+ * as `pacca-<x>`, whether or not the table has it.
+ */
+export const repoOfVariable = (variable: string) =>
+  variable.slice(0, -"_DIR".length).toLowerCase().replaceAll("_", "-");
+
 export const checkoutVariables = (
   links: readonly {
     readonly checkout: string | null;

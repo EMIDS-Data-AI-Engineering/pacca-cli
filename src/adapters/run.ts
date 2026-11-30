@@ -19,7 +19,8 @@ const LONGEST_PARTIAL_LINE = 4096;
 
 const NOT_THERE = ["EACCES", "ELOOP", "ENAMETOOLONG", "ENOENT", "ENOTDIR"];
 
-const isExecutableFile = async (file: string) => {
+/** Whether the file is a regular file this process may run. */
+export const isExecutableFile = async (file: string) => {
   try {
     await access(file, constants.X_OK);
 
@@ -194,7 +195,7 @@ export const createRunner = ({
 
   const start = async (
     file: string,
-    program: Program,
+    argv0: string,
     args: readonly string[],
     {
       cwd,
@@ -211,9 +212,9 @@ export const createRunner = ({
     }
   ) => {
     const child = spawn(file, args, {
+      argv0,
       cwd,
       env: { ...passed, ...extra },
-      argv0: program,
       stdio: ["inherit", "pipe", "pipe"],
     });
 
@@ -255,6 +256,24 @@ export const createRunner = ({
     };
   };
 
+  const guarded = async <Result>(
+    name: string,
+    cwd: string,
+    begin: () => Promise<Result>
+  ) => {
+    try {
+      return await begin();
+    } catch (error) {
+      if (children.isStopped()) {
+        await haltForever();
+      }
+
+      throw new Error(`could not start ${name} in '${cwd}'`, {
+        cause: error,
+      });
+    }
+  };
+
   const launch = async <Result>(
     program: Program,
     { cwd, variant }: { readonly cwd: string; readonly variant: Variant },
@@ -270,17 +289,7 @@ export const createRunner = ({
       ]);
     }
 
-    try {
-      return await begin(file);
-    } catch (error) {
-      if (children.isStopped()) {
-        await haltForever();
-      }
-
-      throw new Error(`could not start ${program} in '${cwd}'`, {
-        cause: error,
-      });
-    }
+    return await guarded(program, cwd, async () => await begin(file));
   };
 
   return {
@@ -341,6 +350,26 @@ export const createRunner = ({
             ownsTerminal,
           })
       ),
+    runFile: async (
+      file: string,
+      args: readonly string[],
+      { cwd, env: extra = {} }: { readonly cwd: string; readonly env?: CallEnv }
+    ) => {
+      await children.beforeStep();
+
+      return await guarded(
+        `'${file}'`,
+        cwd,
+        async () =>
+          await start(file, path.basename(file), args, {
+            cwd,
+            extra,
+            mode: "stream",
+            out: { kind: "progress" },
+            ownsTerminal: false,
+          })
+      );
+    },
     repeatTail: (heading: string, tail: readonly string[]) => {
       stderr.write([heading, ...tail].map((line) => `${line}\n`).join(""));
     },

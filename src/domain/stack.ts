@@ -170,6 +170,27 @@ export const parseStack = (text: string) => {
   return { ok: true, stack: parsed.data } as const;
 };
 
+const VariablesSchema = z.record(z.string(), z.unknown());
+
+/**
+ * The names of the variables `docker compose config --variables --format
+ * json` lists. Compose 5.7 prints an object keyed by name, a shape its
+ * reference does not document, so only the keys are read.
+ */
+export const parseVariables = (text: string) => {
+  const json = parseJson(text);
+
+  if (!json.ok) {
+    return { ok: false, reason: { kind: "not-json" } } as const;
+  }
+
+  const parsed = VariablesSchema.safeParse(json.value);
+
+  return parsed.success
+    ? ({ names: Object.keys(parsed.data), ok: true } as const)
+    : ({ ok: false, reason: { kind: "bad-shape", path: "" } } as const);
+};
+
 export type Checkouts = ReadonlyMap<string, RepoName>;
 
 export const builtFrom = ({ context }: StackService, checkouts: Checkouts) =>

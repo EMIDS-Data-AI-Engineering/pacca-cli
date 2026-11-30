@@ -64,6 +64,42 @@ Example:
 ╰▶ fix: fix the compose file as compose's message above says, then run `pacca ps` again
 ```
 
+## PACCA_COMPOSE_PATH_WRONG
+
+- Why: backend's build context '/home/you/pacca/pacca-cortex-api' is in pacca-cortex-api's directory, but not in the checkout its link leads to, '/home/you/pacca/pacca-cortex-api/dev'
+- Fix: write that path in pacca-control-plane's compose file as `${PACCA_CORTEX_API_DIR:-../pacca-cortex-api}`, then run `pacca up` again
+
+Example:
+
+```text
+[PACCA_COMPOSE_PATH_WRONG] backend's build context '/home/you/pacca/pacca-cortex-api' is in pacca-cortex-api's directory, but not in the checkout its link leads to, '/home/you/pacca/pacca-cortex-api/dev'
+╰▶ fix: write that path in pacca-control-plane's compose file as `${PACCA_CORTEX_API_DIR:-../pacca-cortex-api}`, then run `pacca up` again
+```
+
+## PACCA_DATABASE_AHEAD
+
+- Why: backend: the database holds the migration '112f27be4656', which this checkout of pacca-cortex-api does not have, so it came from another branch. The worktree '/home/you/pacca/pacca-cortex-api/feature_login', on 'feature/login', defines it
+- Fix: do one of two things. Either link pacca-cortex-api to that worktree with `pacca link pacca-cortex-api feature/login`, run `pacca compose run --rm --no-deps backend alembic downgrade f6c3d9a2b8e4` there, then run `pacca link pacca-cortex-api dev` and `pacca migrate` again. Or reset the database with `pacca down` and `docker volume rm pacca-control-plane_postgres_data`, which deletes every service's data in it, then run `pacca migrate` and seed it again
+
+Example:
+
+```text
+[PACCA_DATABASE_AHEAD] backend: the database holds the migration '112f27be4656', which this checkout of pacca-cortex-api does not have, so it came from another branch. The worktree '/home/you/pacca/pacca-cortex-api/feature_login', on 'feature/login', defines it
+╰▶ fix: do one of two things. Either link pacca-cortex-api to that worktree with `pacca link pacca-cortex-api feature/login`, run `pacca compose run --rm --no-deps backend alembic downgrade f6c3d9a2b8e4` there, then run `pacca link pacca-cortex-api dev` and `pacca migrate` again. Or reset the database with `pacca down` and `docker volume rm pacca-control-plane_postgres_data`, which deletes every service's data in it, then run `pacca migrate` and seed it again
+```
+
+## PACCA_DATABASE_DID_NOT_START
+
+- Why: the database service postgres did not start: `docker compose up -d --wait postgres` exited with status 1: container pacca-control-plane-postgres-1 is unhealthy
+- Fix: see why with `pacca logs postgres`, then run `pacca migrate` again
+
+Example:
+
+```text
+[PACCA_DATABASE_DID_NOT_START] the database service postgres did not start: `docker compose up -d --wait postgres` exited with status 1: container pacca-control-plane-postgres-1 is unhealthy
+╰▶ fix: see why with `pacca logs postgres`, then run `pacca migrate` again
+```
+
 ## PACCA_DOCKER_DAEMON_DOWN
 
 - Why: docker's daemon does not answer `docker info`, and `pacca ps` needs it
@@ -110,6 +146,18 @@ Example:
 ```text
 [PACCA_GIT_NETWORK_FAILED] pacca-cortex-api: `git fetch -q --prune origin` in '/home/you/pacca/pacca-cortex-api' exited with status 128 on each of 3 tries: fatal: unable to access 'https://github.com/EMIDS-Data-AI-Engineering/pacca-cortex-api.git/': Could not resolve host: github.com
 ╰▶ fix: check the network, and that git can reach origin with your credentials, then run `pacca sync` again
+```
+
+## PACCA_IMAGE_BUILD_FAILED
+
+- Why: `docker compose build backend synapse_backend` exited with status 17: failed to solve: process "/bin/sh -c pip install -r requirements.txt" did not complete successfully: exit code: 1
+- Fix: fix what the build printed above, then run `pacca migrate` again
+
+Example:
+
+```text
+[PACCA_IMAGE_BUILD_FAILED] `docker compose build backend synapse_backend` exited with status 17: failed to solve: process "/bin/sh -c pip install -r requirements.txt" did not complete successfully: exit code: 1
+╰▶ fix: fix what the build printed above, then run `pacca migrate` again
 ```
 
 ## PACCA_INSTALL_FAILED
@@ -196,6 +244,18 @@ Example:
 ╰▶ fix: move '/home/you/pacca/.pacca/lock' aside, then run `pacca up` again
 ```
 
+## PACCA_MIGRATION_FAILED
+
+- Why: code: its migration `alembic upgrade head` exited with status 1: sqlalchemy.exc.ProgrammingError: relation "widgets" does not exist
+- Fix: fix what code's migration printed above, then run `pacca migrate` again
+
+Example:
+
+```text
+[PACCA_MIGRATION_FAILED] code: its migration `alembic upgrade head` exited with status 1: sqlalchemy.exc.ProgrammingError: relation "widgets" does not exist
+╰▶ fix: fix what code's migration printed above, then run `pacca migrate` again
+```
+
 ## PACCA_NO_CHECKOUT
 
 - Why: pacca-cortex-api has no branch 'feature/login': neither a local branch nor origin/feature/login as of the last fetch
@@ -244,6 +304,30 @@ Example:
 ╰▶ fix: name a workspace with -C <dir>, or run `pacca setup` inside one to save it
 ```
 
+## PACCA_SCHEMAS_FAILED
+
+- Why: postgres: creating the schemas code_connector and work_items failed: psql exited with status 1: psql: error: connection to server on socket "/var/run/postgresql/.s.PGSQL.5432" failed: No such file or directory
+- Fix: fix what psql printed above, then run `pacca migrate` again
+
+Example:
+
+```text
+[PACCA_SCHEMAS_FAILED] postgres: creating the schemas code_connector and work_items failed: psql exited with status 1: psql: error: connection to server on socket "/var/run/postgresql/.s.PGSQL.5432" failed: No such file or directory
+╰▶ fix: fix what psql printed above, then run `pacca migrate` again
+```
+
+## PACCA_SESSION_KEY_FAILED
+
+- Why: a session key file the compose config reads is missing, and there is no executable '/home/you/pacca/pacca-control-plane/dev/scripts/local-session-key' to make it
+- Fix: is pacca-control-plane on its default branch? `pacca status pacca-control-plane` shows its branch, and `pacca sync pacca-control-plane` puts it there, then run `pacca up` again
+
+Example:
+
+```text
+[PACCA_SESSION_KEY_FAILED] a session key file the compose config reads is missing, and there is no executable '/home/you/pacca/pacca-control-plane/dev/scripts/local-session-key' to make it
+╰▶ fix: is pacca-control-plane on its default branch? `pacca status pacca-control-plane` shows its branch, and `pacca sync pacca-control-plane` puts it there, then run `pacca up` again
+```
+
 ## PACCA_TOOL_MISSING
 
 - Why: git is not on PATH, and `pacca status` needs it
@@ -278,6 +362,18 @@ Example:
 ```text
 [PACCA_UNEXPECTED] pacca stopped on an error it did not expect
 ╰▶ fix: report it as a bug in pacca, with all of this output
+```
+
+## PACCA_UNKNOWN_CHECKOUT_VARIABLE
+
+- Why: the compose file '/home/you/pacca/pacca-control-plane/dev/docker-compose.yml' reads PACCA_NOBODY_DIR, which names pacca-nobody, a repository that is not in pacca's table
+- Fix: add pacca-nobody to pacca's repository table, or take PACCA_NOBODY_DIR out of pacca-control-plane's compose file, then run `pacca up` again
+
+Example:
+
+```text
+[PACCA_UNKNOWN_CHECKOUT_VARIABLE] the compose file '/home/you/pacca/pacca-control-plane/dev/docker-compose.yml' reads PACCA_NOBODY_DIR, which names pacca-nobody, a repository that is not in pacca's table
+╰▶ fix: add pacca-nobody to pacca's repository table, or take PACCA_NOBODY_DIR out of pacca-control-plane's compose file, then run `pacca up` again
 ```
 
 ## PACCA_UNKNOWN_COMMAND

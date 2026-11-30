@@ -72,6 +72,7 @@ const gitOfBareLayoutOnLocal = (repoDir: string, local: string) => {
       });
     },
     repeatTail: () => {},
+    runFile: async () => await Promise.reject(new Error("link runs no script")),
     showTail: () => {},
   };
 

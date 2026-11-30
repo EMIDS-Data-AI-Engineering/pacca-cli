@@ -2,6 +2,7 @@ import { defineDiagnostics } from "nostics";
 import type { Diagnostic } from "nostics";
 
 import { BranchSchema } from "../domain/branch.ts";
+import type { PathFault } from "../domain/compose-check.ts";
 import { choiceOf, endingOf, listOf, shellCommand } from "../domain/format.ts";
 import { gitWords } from "../domain/git-words.ts";
 import type {
@@ -21,9 +22,11 @@ import type {
   ProblemFields,
   ServiceReason,
   ServiceReasonKind,
+  SessionKeyReason,
+  SessionKeyReasonKind,
   SettingReason,
 } from "../domain/problems.ts";
-import { REPOS, shortName } from "../domain/repos.ts";
+import { REPOS, shortName, variableOf } from "../domain/repos.ts";
 import { DAEMON_DOWN, START_DAEMON, TOOLS } from "../domain/tools.ts";
 import { WORKSPACE_SOURCE } from "../domain/workspace.ts";
 
@@ -219,6 +222,9 @@ const EXAMPLE_REPO = "pacca-cortex-api";
 
 const EXAMPLE_REPO_DIR = "/home/you/pacca/pacca-cortex-api";
 
+const EXAMPLE_COMPOSE_FILE =
+  "/home/you/pacca/pacca-control-plane/dev/docker-compose.yml";
+
 const triesOf = (tries: number) =>
   tries > 1 ? ` on each of ${tries} tries` : "";
 
@@ -270,6 +276,119 @@ const cloneUnusableWhy = (
   reason.kind === "not-repository"
     ? `${repo}: '${dir}' exists but is not a git repository`
     : `${repo}: origin has '${reason.branch}', but the clone at '${dir}' did not fetch it, so it may be a single-branch or shallow clone`;
+
+const pathFaultWhy = (fault: PathFault) => {
+  if (fault.kind === "missing") {
+    return `${fault.service}'s build context '${fault.path}' is not a directory`;
+  }
+
+  const { checkout, repo } = fault.place;
+
+  const leadsTo =
+    checkout === null
+      ? "its link leads to, since the link leads nowhere"
+      : `its link leads to, '${checkout}'`;
+
+  return `${fault.service}'s ${fault.what} '${fault.path}' is in ${repo}'s directory, but not in the checkout ${leadsTo}`;
+};
+
+const pathFaultFix = ({
+  fault,
+  file,
+  readsVariables,
+}: ProblemFields["PACCA_COMPOSE_PATH_WRONG"]) => {
+  if (!readsVariables) {
+    return "update pacca-control-plane, whose compose file reads no checkout variable, so it is older than them: run `pacca sync pacca-control-plane`";
+  }
+
+  if (fault.kind === "missing") {
+    return `write ${fault.service}'s build context in '${file}' as \`\${PACCA_<X>_DIR:-../pacca-<x>}\`, where pacca-<x> is the repository it builds`;
+  }
+
+  const { repo } = fault.place;
+
+  return `write that path in pacca-control-plane's compose file as \`\${${variableOf(repo)}:-../${repo}}\``;
+};
+
+const quoted = (text: string) => `'${text}'`;
+
+type SessionKeyWhy = {
+  readonly [Kind in SessionKeyReasonKind]: (
+    script: string,
+    reason: SessionKeyReason<Kind>
+  ) => string;
+};
+
+const SESSION_KEY_WHY: SessionKeyWhy = {
+  failed: (script, reason) =>
+    `the session key script '${script}' ${endingOf(reason)}${lastWords(reason.tail)}`,
+  incomplete: (script, { missing }) =>
+    `the session key script '${script}' ran, but ${listOf(missing.map(quoted))} ${missing.length === 1 ? "is" : "are"} still missing`,
+  "no-script": (script) =>
+    `a session key file the compose config reads is missing, and there is no executable '${script}' to make it`,
+};
+
+const sessionKeyWhy = <Kind extends SessionKeyReasonKind>(
+  script: string,
+  reason: SessionKeyReason<Kind>
+) => SESSION_KEY_WHY[reason.kind](script, reason);
+
+const SESSION_KEY_FIX = {
+  failed:
+    "fix what the script printed above. When only one of the two key files exists, the script refuses: remove it, and the script makes both",
+  incomplete: "check that the script makes both key files",
+  "no-script":
+    "is pacca-control-plane on its default branch? `pacca status pacca-control-plane` shows its branch, and `pacca sync pacca-control-plane` puts it there",
+} as const satisfies Record<SessionKeyReasonKind, string>;
+
+type Ahead = ProblemFields["PACCA_DATABASE_AHEAD"];
+
+const aheadWhy = ({ defined, repo, revision, service }: Ahead) => {
+  const checkout = repo === null ? "this checkout" : `this checkout of ${repo}`;
+  const holds = `${service}: the database holds the migration '${revision}', which ${checkout} does not have, so it came from another branch`;
+
+  return defined === null
+    ? holds
+    : `${holds}. The worktree '${defined.dir}', on '${defined.branch}', defines it`;
+};
+
+const downgradeIn = (service: string, target: string | null) =>
+  `\`pacca compose run --rm --no-deps ${service} alembic downgrade ${target ?? "<revision>"}\`${target === null ? " with a revision this checkout also has" : ""}`;
+
+const resetOf = (database: Ahead["database"]) => {
+  if (database === null) {
+    return "reset the database it uses";
+  }
+
+  const { service, volumes } = database;
+
+  return volumes.length === 0
+    ? `reset the database with \`pacca compose rm --stop --force --volumes ${service}\``
+    : `reset the database with \`pacca down\` and \`${shellCommand(["docker", "volume", "rm", ...volumes])}\``;
+};
+
+const aheadFix = ({
+  current,
+  database,
+  defined,
+  repo,
+  service,
+  variant,
+}: Ahead) => {
+  const named = repo ?? "the repository";
+
+  const goBack =
+    defined === null
+      ? `link ${named} to the branch that added it with \`pacca link ${named} <branch>\``
+      : `link ${named} to that worktree with \`pacca link ${named} ${defined.branch}\``;
+
+  const comeBack =
+    current === null
+      ? `link ${named} back`
+      : `run \`pacca link ${named} ${current}\``;
+
+  return `do one of two things. Either ${goBack}, run ${downgradeIn(service, defined?.target ?? null)} there, then ${comeBack} and \`pacca ${variant}\` again. Or ${resetOf(database)}, which deletes every service's data in it, then run \`pacca ${variant}\` and seed it again`;
+};
 
 type Text<Code extends ProblemCode> = (fields: ProblemFields[Code]) => string;
 
@@ -350,6 +469,62 @@ export const ENTRIES: Entries = {
         : `${COMPOSE_FIX[reason.kind]}, ${again(variant)}`,
     why: ({ reason }) => composeWhy(reason),
   },
+  PACCA_COMPOSE_PATH_WRONG: {
+    example: {
+      code: "PACCA_COMPOSE_PATH_WRONG",
+      fault: {
+        kind: "outside",
+        path: EXAMPLE_REPO_DIR,
+        place: {
+          checkout: `${EXAMPLE_REPO_DIR}/dev`,
+          dir: EXAMPLE_REPO_DIR,
+          repo: EXAMPLE_REPO,
+        },
+        service: "backend",
+        what: "build context",
+      },
+      file: EXAMPLE_COMPOSE_FILE,
+      readsVariables: true,
+      variant: "up",
+    },
+    fix: (fields) => `${pathFaultFix(fields)}, ${again(fields.variant)}`,
+    why: ({ fault }) => pathFaultWhy(fault),
+  },
+  PACCA_DATABASE_AHEAD: {
+    example: {
+      code: "PACCA_DATABASE_AHEAD",
+      current: "dev",
+      database: {
+        service: "postgres",
+        volumes: ["pacca-control-plane_postgres_data"],
+      },
+      defined: {
+        branch: "feature/login",
+        dir: `${EXAMPLE_REPO_DIR}/feature_login`,
+        target: "f6c3d9a2b8e4",
+      },
+      repo: EXAMPLE_REPO,
+      revision: "112f27be4656",
+      service: "backend",
+      variant: "migrate",
+    },
+    fix: aheadFix,
+    why: aheadWhy,
+  },
+  PACCA_DATABASE_DID_NOT_START: {
+    example: {
+      code: "PACCA_DATABASE_DID_NOT_START",
+      exit: 1,
+      service: "postgres",
+      signal: null,
+      tail: ["container pacca-control-plane-postgres-1 is unhealthy"],
+      variant: "migrate",
+    },
+    fix: ({ service, variant }) =>
+      `see why with \`pacca logs ${service}\`, ${again(variant)}`,
+    why: (fields) =>
+      `the database service ${fields.service} did not start: \`docker compose up -d --wait ${fields.service}\` ${endingOf(fields)}${lastWords(fields.tail)}`,
+  },
   PACCA_DOCKER_DAEMON_DOWN: {
     example: { code: "PACCA_DOCKER_DAEMON_DOWN", variant: "ps" },
     fix: ({ variant }) => `${START_DAEMON}, ${again(variant)}`,
@@ -400,6 +575,21 @@ export const ENTRIES: Entries = {
       `check the network, and that git can reach origin with your credentials, ${again(variant)}`,
     why: (fields) =>
       `${fields.repo}: \`${shellCommand(["git", ...fields.args])}\` in '${fields.dir}' ${endingOf(fields)}${triesOf(fields.tries)}: ${gitWords(fields.tail)}`,
+  },
+  PACCA_IMAGE_BUILD_FAILED: {
+    example: {
+      args: ["docker", "compose", "build", "backend", "synapse_backend"],
+      code: "PACCA_IMAGE_BUILD_FAILED",
+      exit: 17,
+      signal: null,
+      tail: [
+        'failed to solve: process "/bin/sh -c pip install -r requirements.txt" did not complete successfully: exit code: 1',
+      ],
+      variant: "migrate",
+    },
+    fix: ({ variant }) => `fix what the build printed above, ${again(variant)}`,
+    why: (fields) =>
+      `\`${shellCommand(fields.args)}\` ${endingOf(fields)}${lastWords(fields.tail)}`,
   },
   PACCA_INSTALL_FAILED: {
     example: {
@@ -513,6 +703,23 @@ export const ENTRIES: Entries = {
       `${LOCK_UNUSABLE[reason].fix(lock)}, ${again(variant)}`,
     why: ({ lock, reason }) => LOCK_UNUSABLE[reason].why(lock),
   },
+  PACCA_MIGRATION_FAILED: {
+    example: {
+      code: "PACCA_MIGRATION_FAILED",
+      command: ["alembic", "upgrade", "head"],
+      exit: 1,
+      service: "code",
+      signal: null,
+      tail: [
+        'sqlalchemy.exc.ProgrammingError: relation "widgets" does not exist',
+      ],
+      variant: "migrate",
+    },
+    fix: ({ service, variant }) =>
+      `fix what ${service}'s migration printed above, ${again(variant)}`,
+    why: (fields) =>
+      `${fields.service}: its migration \`${shellCommand(fields.command)}\` ${endingOf(fields)}${lastWords(fields.tail)}`,
+  },
   PACCA_NO_CHECKOUT: {
     example: {
       branch: BranchSchema.parse("feature/login"),
@@ -578,6 +785,34 @@ export const ENTRIES: Entries = {
         : `${named} is not a workspace: a workspace holds .pacca/checkouts/ or a clone of a repository in the table`;
     },
   },
+  PACCA_SCHEMAS_FAILED: {
+    example: {
+      code: "PACCA_SCHEMAS_FAILED",
+      exit: 1,
+      schemas: ["code_connector", "work_items"],
+      service: "postgres",
+      signal: null,
+      tail: [
+        'psql: error: connection to server on socket "/var/run/postgresql/.s.PGSQL.5432" failed: No such file or directory',
+      ],
+      variant: "migrate",
+    },
+    fix: ({ variant }) => `fix what psql printed above, ${again(variant)}`,
+    why: (fields) =>
+      `${fields.service}: creating the schema${fields.schemas.length === 1 ? "" : "s"} ${listOf(fields.schemas)} failed: psql ${endingOf(fields)}${lastWords(fields.tail)}`,
+  },
+  PACCA_SESSION_KEY_FAILED: {
+    example: {
+      code: "PACCA_SESSION_KEY_FAILED",
+      reason: { kind: "no-script" },
+      script:
+        "/home/you/pacca/pacca-control-plane/dev/scripts/local-session-key",
+      variant: "up",
+    },
+    fix: ({ reason, variant }) =>
+      `${SESSION_KEY_FIX[reason.kind]}, ${again(variant)}`,
+    why: ({ reason, script }) => sessionKeyWhy(script, reason),
+  },
   PACCA_TOOL_MISSING: {
     example: {
       code: "PACCA_TOOL_MISSING",
@@ -590,7 +825,11 @@ export const ENTRIES: Entries = {
         ? `install ${TOOLS[tool].product}, ${again(variant)}`
         : `install ${TOOLS[tool].product}, then run \`pacca ${variant} ${repos.join(" ")}\``,
     why: ({ repos, tool, variant }) => {
-      const needs = `${TOOLS[tool].missing}, and \`pacca ${variant}\` needs it`;
+      const entry: { readonly missing: string; readonly purpose?: string } =
+        TOOLS[tool];
+
+      const purpose = entry.purpose === undefined ? "" : ` ${entry.purpose}`;
+      const needs = `${entry.missing}, and \`pacca ${variant}\` needs it${purpose}`;
 
       return repos.length === 0 ? needs : `${needs} for ${listOf(repos)}`;
     },
@@ -604,6 +843,19 @@ export const ENTRIES: Entries = {
     },
     fix: () => "report it as a bug in pacca, with all of this output",
     why: () => "pacca stopped on an error it did not expect",
+  },
+  PACCA_UNKNOWN_CHECKOUT_VARIABLE: {
+    example: {
+      code: "PACCA_UNKNOWN_CHECKOUT_VARIABLE",
+      file: EXAMPLE_COMPOSE_FILE,
+      repo: "pacca-nobody",
+      variable: "PACCA_NOBODY_DIR",
+      variant: "up",
+    },
+    fix: ({ repo, variable, variant }) =>
+      `add ${repo} to pacca's repository table, or take ${variable} out of pacca-control-plane's compose file, ${again(variant)}`,
+    why: ({ file, repo, variable }) =>
+      `the compose file '${file}' reads ${variable}, which names ${repo}, a repository that is not in pacca's table`,
   },
   PACCA_UNKNOWN_COMMAND: {
     example: {

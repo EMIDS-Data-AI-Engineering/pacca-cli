@@ -3,6 +3,7 @@ import path from "node:path";
 
 import type { Variant } from "../domain/commands.ts";
 import type { ComposeRequest } from "../domain/compose-args.ts";
+import type { RepoPlace } from "../domain/compose-check.ts";
 import { parseRows } from "../domain/health.ts";
 import { logsArgs } from "../domain/logs.ts";
 import type { LogsCall } from "../domain/logs.ts";
@@ -10,7 +11,7 @@ import { PaccaError } from "../domain/problems.ts";
 import type { ComposeReason, Problem } from "../domain/problems.ts";
 import { checkoutVariables } from "../domain/repos.ts";
 import { SESSION_KEY_FILES } from "../domain/session-key.ts";
-import { parseStack } from "../domain/stack.ts";
+import { parseStack, parseVariables } from "../domain/stack.ts";
 import type { Checkouts } from "../domain/stack.ts";
 import { composePlugin, daemonAnswers } from "./docker.ts";
 import { statOf, unlessGone } from "./files.ts";
@@ -55,7 +56,8 @@ export const openStack = async ({
   }
 
   const at = { variant, cwd: plane };
-  const env = { ...checkoutVariables(links), COMPOSE_PROJECT_NAME: project };
+  const variables = checkoutVariables(links);
+  const env = { ...variables, COMPOSE_PROJECT_NAME: project };
   const stackArgs = ["compose", "-p", project, "-f", file];
 
   const compose = async (
@@ -105,6 +107,18 @@ export const openStack = async ({
     return new PaccaError([own]);
   };
 
+  const refused = async (ran: Ran) =>
+    await diagnosed(ran, "plugin", {
+      variant,
+      code: "PACCA_COMPOSE_UNREADABLE",
+      reason: {
+        file,
+        exit: ran.code,
+        kind: "refused",
+        signal: ran.signal,
+      },
+    });
+
   const failed = async (args: readonly string[], ran: Ran) =>
     await diagnosed(ran, "daemon", {
       args,
@@ -116,6 +130,9 @@ export const openStack = async ({
     });
 
   return {
+    file,
+    plane,
+    variables,
     attached: async (request: ComposeRequest, override: string | null) => {
       const status = await runner.attach(
         "docker",
@@ -153,16 +170,7 @@ export const openStack = async ({
       ]);
 
       if (ran.code !== 0) {
-        throw await diagnosed(ran, "plugin", {
-          variant,
-          code: "PACCA_COMPOSE_UNREADABLE",
-          reason: {
-            file,
-            exit: ran.code,
-            kind: "refused",
-            signal: ran.signal,
-          },
-        });
+        throw await refused(ran);
       }
 
       const parsed = parseStack(ran.stdout);
@@ -183,6 +191,44 @@ export const openStack = async ({
       );
 
       return { services, volumes: parsed.stack.volumes };
+    },
+    places: async () =>
+      await Promise.all(
+        links.map(
+          async ({ checkout, repo }) =>
+            ({
+              checkout,
+              repo,
+              dir: await realOrGiven(path.join(workspace, repo)),
+            }) satisfies RepoPlace
+        )
+      ),
+    step: async (args: readonly string[]) =>
+      await runner.run("docker", [...stackArgs, ...args], {
+        ...at,
+        env,
+        stdout: { kind: "progress" },
+      }),
+    variableNames: async () => {
+      const ran = await compose([
+        "config",
+        "--variables",
+        "--format",
+        "json",
+        "--no-env-resolution",
+      ]);
+
+      if (ran.code !== 0) {
+        throw await refused(ran);
+      }
+
+      const parsed = parseVariables(ran.stdout);
+
+      if (!parsed.ok) {
+        throw unreadable({ ...parsed.reason, file });
+      }
+
+      return parsed.names;
     },
     logs: async (call: LogsCall, forward?: (text: string) => void) => {
       const args = logsArgs(call);
@@ -220,3 +266,5 @@ export const openStack = async ({
     },
   };
 };
+
+export type ComposeStack = Awaited<ReturnType<typeof openStack>>;

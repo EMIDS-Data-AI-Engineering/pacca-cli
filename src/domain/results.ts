@@ -179,3 +179,15 @@ export type RemoveRow = Result<{
 }>;
 
 export type RemoveResult = Result<{ readonly repos: readonly RemoveRow[] }>;
+
+export type MigrateResult = Result<{
+  readonly databases: readonly {
+    readonly service: string;
+    readonly schemas: readonly string[];
+  }[];
+  readonly migrations: readonly {
+    readonly service: string;
+    readonly command: readonly string[];
+    readonly ms: number;
+  }[];
+}>;

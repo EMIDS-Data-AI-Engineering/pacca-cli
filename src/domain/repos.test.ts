@@ -5,6 +5,7 @@ import {
   checkoutVariables,
   isCheckoutVariable,
   parseRepoNames,
+  repoOfVariable,
   REPOS,
   shortName,
   variableOf,
@@ -110,6 +111,18 @@ describe(isCheckoutVariable, () => {
     { name: "PACCA_CORTEX_API_DIRS", taken: false },
   ])("says $taken for $name", ({ name, taken }) => {
     expect(isCheckoutVariable(name)).toBe(taken);
+  });
+});
+
+describe(repoOfVariable, () => {
+  it("reads back the repository each repository's variable names", () => {
+    expect(REPOS.map((name) => repoOfVariable(variableOf(name)))).toStrictEqual(
+      REPOS
+    );
+  });
+
+  it("reads a name the table lacks the same way", () => {
+    expect(repoOfVariable("PACCA_NOBODY_ELSE_DIR")).toBe("pacca-nobody-else");
   });
 });
 

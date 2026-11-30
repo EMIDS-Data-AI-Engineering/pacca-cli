@@ -12,18 +12,40 @@ import type { Env, Sandbox } from "./helpers.ts";
 import { FIXTURE_BIN } from "./programs.ts";
 import { REPO_NAMES } from "./repos.ts";
 
-const PLANE_SEED = fileURLToPath(
-  new URL("../fixture/seeds/pacca-control-plane", import.meta.url)
-);
+const SEEDS = fileURLToPath(new URL("../fixture/seeds", import.meta.url));
 
-export const composeFileOf = ({ cwd }: Sandbox) =>
-  path.join(cwd, "pacca-control-plane", "dev", "docker-compose.yml");
+const PLANE = "pacca-control-plane";
+
+const checkoutOf = ({ cwd }: Sandbox, repo: string) =>
+  path.join(cwd, repo, "dev");
+
+export const composeFileOf = (sandbox: Sandbox) =>
+  path.join(checkoutOf(sandbox, PLANE), "docker-compose.yml");
+
+/**
+ * Copies a seed into a checkout: a repository's own, or one of its branch
+ * overlays, such as `pacca-control-plane@extra`, laid over it.
+ */
+export const seedInto = (seed: string, checkout: string) => {
+  cpSync(path.join(SEEDS, seed), checkout, { recursive: true });
+};
 
 export const makeStack = (repos: readonly string[] = REPO_NAMES) => {
   const sandbox = makeWorkspaceSandbox();
 
   makeCheckouts(sandbox.cwd, repos);
-  cpSync(PLANE_SEED, path.dirname(composeFileOf(sandbox)), { recursive: true });
+  seedInto(PLANE, checkoutOf(sandbox, PLANE));
+
+  return sandbox;
+};
+
+/** A stack whose cortex-api and synapse-api checkouts hold their migrations. */
+export const makeMigratingStack = () => {
+  const sandbox = makeStack();
+
+  for (const repo of ["pacca-cortex-api", "pacca-synapse-api"]) {
+    seedInto(repo, checkoutOf(sandbox, repo));
+  }
 
   return sandbox;
 };
@@ -34,7 +56,7 @@ export const startStack = (sandbox: Sandbox, env: Env = {}) => {
     [
       "compose",
       "-p",
-      "pacca-control-plane",
+      PLANE,
       "-f",
       composeFileOf(sandbox),
       "up",

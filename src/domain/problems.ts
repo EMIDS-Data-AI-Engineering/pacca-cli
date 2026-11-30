@@ -1,5 +1,6 @@
 import type { Branch } from "./branch.ts";
 import type { Variant } from "./commands.ts";
+import type { PathFault } from "./compose-check.ts";
 import type { ExitStatus } from "./exit.ts";
 import type { InstallKind, OutputDir, TomlFault } from "./recipes.ts";
 import type { RepoName } from "./repos.ts";
@@ -146,6 +147,37 @@ export type NotSyncedReason<
   readonly [K in Kind]: { readonly kind: K } & NotSyncedReasonFields[K];
 }[Kind];
 
+interface SessionKeyReasonFields {
+  readonly failed: {
+    readonly exit: number | null;
+    readonly signal: string | null;
+    readonly tail: readonly string[];
+  };
+  readonly incomplete: { readonly missing: readonly string[] };
+  readonly "no-script": NoFields;
+}
+
+export type SessionKeyReasonKind = keyof SessionKeyReasonFields;
+
+export type SessionKeyReason<
+  Kind extends SessionKeyReasonKind = SessionKeyReasonKind,
+> = {
+  readonly [K in Kind]: { readonly kind: K } & SessionKeyReasonFields[K];
+}[Kind];
+
+interface Ended {
+  readonly exit: number | null;
+  readonly signal: string | null;
+  readonly tail: readonly string[];
+}
+
+/** The worktree whose migrations define a revision the database holds. */
+export interface DefinedIn {
+  readonly branch: string;
+  readonly dir: string;
+  readonly target: string | null;
+}
+
 export interface ProblemFields {
   readonly PACCA_BRANCH_MISSING: {
     readonly branch: Branch;
@@ -175,6 +207,28 @@ export interface ProblemFields {
     readonly reason: ComposeReason;
     readonly variant: Variant;
   };
+  readonly PACCA_COMPOSE_PATH_WRONG: {
+    readonly fault: PathFault;
+    readonly file: string;
+    readonly readsVariables: boolean;
+    readonly variant: Variant;
+  };
+  readonly PACCA_DATABASE_AHEAD: {
+    readonly current: string | null;
+    readonly database: {
+      readonly service: string;
+      readonly volumes: readonly string[];
+    } | null;
+    readonly defined: DefinedIn | null;
+    readonly repo: RepoName | null;
+    readonly revision: string;
+    readonly service: string;
+    readonly variant: Variant;
+  };
+  readonly PACCA_DATABASE_DID_NOT_START: Ended & {
+    readonly service: string;
+    readonly variant: Variant;
+  };
   readonly PACCA_DOCKER_DAEMON_DOWN: { readonly variant: Variant };
   readonly PACCA_DOCTOR_FAILED: {
     readonly checks: readonly [CheckId, ...CheckId[]];
@@ -196,6 +250,10 @@ export interface ProblemFields {
     readonly signal: string | null;
     readonly tail: readonly string[];
     readonly tries: number;
+    readonly variant: Variant;
+  };
+  readonly PACCA_IMAGE_BUILD_FAILED: Ended & {
+    readonly args: readonly string[];
     readonly variant: Variant;
   };
   readonly PACCA_INSTALL_FAILED: {
@@ -237,6 +295,11 @@ export interface ProblemFields {
     readonly reason: LockUnusableReason;
     readonly variant: Variant;
   };
+  readonly PACCA_MIGRATION_FAILED: Ended & {
+    readonly command: readonly string[];
+    readonly service: string;
+    readonly variant: Variant;
+  };
   readonly PACCA_NO_CHECKOUT: {
     readonly branch: Branch;
     readonly dir: string;
@@ -260,12 +323,28 @@ export interface ProblemFields {
     readonly cwd: string;
     readonly mayMake: boolean;
   };
+  readonly PACCA_SCHEMAS_FAILED: Ended & {
+    readonly schemas: readonly string[];
+    readonly service: string;
+    readonly variant: Variant;
+  };
+  readonly PACCA_SESSION_KEY_FAILED: {
+    readonly reason: SessionKeyReason;
+    readonly script: string;
+    readonly variant: Variant;
+  };
   readonly PACCA_TOOL_MISSING: {
     readonly repos: readonly RepoName[];
     readonly tool: Tool;
     readonly variant: Variant;
   };
   readonly PACCA_UNEXPECTED: { readonly cause: unknown };
+  readonly PACCA_UNKNOWN_CHECKOUT_VARIABLE: {
+    readonly file: string;
+    readonly repo: string;
+    readonly variable: string;
+    readonly variant: Variant;
+  };
   readonly PACCA_UNKNOWN_COMMAND: {
     readonly closest: string | null;
     readonly name: string;
@@ -300,10 +379,14 @@ export const EXIT_STATUS_BY_CODE = {
   PACCA_CLONE_UNUSABLE: 1,
   PACCA_COMPOSE_FAILED: 1,
   PACCA_COMPOSE_UNREADABLE: 1,
+  PACCA_COMPOSE_PATH_WRONG: 1,
+  PACCA_DATABASE_AHEAD: 1,
+  PACCA_DATABASE_DID_NOT_START: 1,
   PACCA_DOCKER_DAEMON_DOWN: 1,
   PACCA_DOCTOR_FAILED: 1,
   PACCA_GIT_FAILED: 1,
   PACCA_GIT_NETWORK_FAILED: 1,
+  PACCA_IMAGE_BUILD_FAILED: 1,
   PACCA_INSTALL_FAILED: 1,
   PACCA_INVALID_CONFIG: 2,
   PACCA_INVALID_PYPROJECT: 1,
@@ -311,12 +394,16 @@ export const EXIT_STATUS_BY_CODE = {
   PACCA_LINK_BLOCKED: 1,
   PACCA_LOCK_HELD: 75,
   PACCA_LOCK_UNUSABLE: 1,
+  PACCA_MIGRATION_FAILED: 1,
   PACCA_NO_CHECKOUT: 1,
   PACCA_NOT_IGNORED: 1,
   PACCA_NOT_SYNCED: 1,
   PACCA_NO_WORKSPACE: 2,
+  PACCA_SCHEMAS_FAILED: 1,
+  PACCA_SESSION_KEY_FAILED: 1,
   PACCA_TOOL_MISSING: 1,
   PACCA_UNEXPECTED: 1,
+  PACCA_UNKNOWN_CHECKOUT_VARIABLE: 1,
   PACCA_UNKNOWN_COMMAND: 2,
   PACCA_UNKNOWN_REPO: 2,
   PACCA_UNKNOWN_SERVICE: 2,
