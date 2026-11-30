@@ -4,6 +4,9 @@ import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  binWith,
+  FIXTURE_BIN,
+  GIT_VERSION,
   makeCheckouts,
   makeSandbox,
   makeWorkspaceSandbox,
@@ -17,6 +20,12 @@ import type { Sandbox } from "../support/helpers.ts";
 const UNDER = " ".repeat(13);
 
 const SETTINGS_OK = "every variable is valid, and nothing is saved";
+
+const GIT_SUMMARY = `git ${GIT_VERSION}, at '${path.join(FIXTURE_BIN, "git")}'`;
+
+const GIT_OK = `✓ git        ${GIT_SUMMARY}`;
+
+const GIT_CHECK = { id: "git", status: "ok", summary: GIT_SUMMARY, fix: null };
 
 const DOCTOR_FIX =
   "follow each failed check's fix, then run `pacca doctor` again";
@@ -54,6 +63,7 @@ describe("pacca doctor", () => {
       status: 0,
       stderr: "",
       stdout: text(
+        GIT_OK,
         `✓ settings   ${SETTINGS_OK}`,
         `✓ config     ${configMissing(sandbox)}`,
         `✓ workspace  ${enclosing(sandbox)} is a workspace, and every repository has a checkout`
@@ -86,6 +96,7 @@ describe("pacca doctor", () => {
       status: 0,
       stderr: "",
       stdout: text(
+        GIT_OK,
         `✓ settings   ${SETTINGS_OK}`,
         `✓ config     ${configMissing(sandbox)}`,
         `! workspace  ${enclosing(sandbox)} is a workspace, but 2 repositories have no checkout: pacca-cortex-ui and pacca-agent-runner`,
@@ -127,6 +138,7 @@ describe("pacca doctor", () => {
       status: 1,
       stderr: doctorFailed("check 'workspace'"),
       stdout: text(
+        GIT_OK,
         `✓ settings   ${SETTINGS_OK}`,
         `✓ config     ${configMissing(sandbox)}`,
         `✗ workspace  no workspace at or above '${sandbox.cwd}', and none was given or saved`,
@@ -153,6 +165,7 @@ describe("pacca doctor", () => {
       status: 1,
       stderr: doctorFailed("check 'settings'"),
       stdout: text(
+        GIT_OK,
         `✗ settings   ${[
           "variable PACCA_BRANCH 'x..y' is not a valid branch name",
           "variable PACCA_JOBS '0' is not a whole number from 1 to 32",
@@ -194,6 +207,7 @@ describe("pacca doctor", () => {
         ],
         result: {
           checks: [
+            GIT_CHECK,
             {
               id: "settings",
               status: "fail",
@@ -237,6 +251,7 @@ describe("pacca doctor", () => {
         ok: true,
         result: {
           checks: [
+            GIT_CHECK,
             {
               id: "settings",
               status: "ok",
@@ -260,6 +275,52 @@ describe("pacca doctor", () => {
       },
       status: 0,
       stderr: "",
+    });
+  });
+
+  it("fails the git check when git is not on PATH, and still reports the others", () => {
+    const sandbox = syncedWorkspace();
+    const bin = binWith(sandbox, {});
+
+    expect(pacca(["doctor"], { sandbox, env: { PATH: bin } })).toStrictEqual({
+      status: 1,
+      stderr: doctorFailed("check 'git'"),
+      stdout: text(
+        "✗ git        git is not on PATH, and `status`, `sync`, `link`, `install`, `up --sync`, and the half-running hints of `up` need it",
+        `${UNDER}fix: install git, then run \`pacca doctor\` again`,
+        `✓ settings   ${SETTINGS_OK}`,
+        `✓ config     ${configMissing(sandbox)}`,
+        `✓ workspace  ${enclosing(sandbox)} is a workspace, and every repository has a checkout`
+      ),
+    });
+  });
+
+  it.each([
+    { name: "prints no version", script: "echo 'not git' >&2; exit 1" },
+    {
+      name: "prints a version but fails",
+      script: "echo 'git version 2.50.1'; echo 'not git' >&2; exit 1",
+    },
+  ])("fails the git check when the git on PATH $name", ({ script }) => {
+    const sandbox = syncedWorkspace();
+    const bin = binWith(sandbox, { git: script });
+
+    const { status, stderr, stdout } = pacca(["doctor"], {
+      sandbox,
+      env: { PATH: bin },
+    });
+
+    expect({
+      status,
+      stderr,
+      line: stdout.split("\n").slice(0, 2),
+    }).toStrictEqual({
+      line: [
+        `✗ git        '${path.join(bin, "git")}' is on PATH, but \`git --version\` printed no version`,
+        `${UNDER}fix: reinstall git, then run \`pacca doctor\` again`,
+      ],
+      status: 1,
+      stderr: `not git\n${doctorFailed("check 'git'")}`,
     });
   });
 

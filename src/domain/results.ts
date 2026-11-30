@@ -2,7 +2,7 @@ import type { Json } from "./envelope.ts";
 
 type Result<Published extends Json> = Published;
 
-export type CheckId = "config" | "settings" | "workspace";
+export type CheckId = "config" | "git" | "settings" | "workspace";
 
 export type CheckStatus = "fail" | "ok" | "skip" | "warn";
 

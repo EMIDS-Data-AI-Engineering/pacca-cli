@@ -1,9 +1,11 @@
+import type { Runner } from "../adapters/run.ts";
 import { readLinks } from "../adapters/workspace.ts";
 import { explain } from "../diagnostics/catalog.ts";
 import type { Tolerable } from "../domain/commands.ts";
 import { listOf } from "../domain/format.ts";
 import type { Problem } from "../domain/problems.ts";
 import type { Check, CheckId, DoctorResult } from "../domain/results.ts";
+import { TOOLS } from "../domain/tools.ts";
 import { WORKSPACE_SOURCE } from "../domain/workspace.ts";
 import type { WorkspaceLookup } from "../domain/workspace.ts";
 
@@ -16,6 +18,39 @@ const notOk = (
   summary: string,
   fix: string
 ) => ({ id, status, summary, fix }) satisfies Check;
+
+const GIT_VERSION = /^git version (?<version>\S+)/u;
+
+const AGAIN = "then run `pacca doctor` again";
+
+const gitCheck = async (runner: Runner, cwd: string) => {
+  const found = await runner.find("git");
+
+  if (found === null) {
+    return notOk(
+      "git",
+      "fail",
+      `git is not on PATH, and ${TOOLS.git.neededBy} need it`,
+      `install git, ${AGAIN}`
+    );
+  }
+
+  const { code, stdout } = await runner.run("git", ["--version"], {
+    cwd,
+    variant: "doctor",
+  });
+
+  const version = GIT_VERSION.exec(stdout)?.groups?.version;
+
+  return code === 0 && version !== undefined
+    ? ok("git", `git ${version}, at '${found}'`)
+    : notOk(
+        "git",
+        "fail",
+        `'${found}' is on PATH, but \`git --version\` printed no version`,
+        `reinstall git, ${AGAIN}`
+      );
+};
 
 const settingsCheck = (
   tolerated: readonly Problem<Tolerable>[],
@@ -96,12 +131,19 @@ const workspaceCheck = async ({ chosen, cwd }: WorkspaceLookup) => {
 
 interface DoctorInput {
   readonly config: { readonly exists: boolean; readonly file: string };
+  readonly runner: Runner;
   readonly tolerated: readonly Problem<Tolerable>[];
   readonly workspace: WorkspaceLookup;
 }
 
-export const doctor = async ({ config, tolerated, workspace }: DoctorInput) => {
+export const doctor = async ({
+  config,
+  runner,
+  tolerated,
+  workspace,
+}: DoctorInput) => {
   const checks = [
+    await gitCheck(runner, workspace.cwd),
     settingsCheck(tolerated, config.exists),
     configCheck(config),
     await workspaceCheck(workspace),

@@ -1,0 +1,10 @@
+#!/bin/sh
+# The e2e tests put this first on PATH. It runs the real git, whose path the
+# test helper passes in PACCA_TEST_REAL_GIT, and answers `git --version` with
+# PACCA_TEST_GIT_VERSION when that is set, so the output is the same on every
+# machine.
+if [ "$1" = "--version" ] && [ -n "$PACCA_TEST_GIT_VERSION" ]; then
+  echo "git version $PACCA_TEST_GIT_VERSION"
+  exit 0
+fi
+exec "$PACCA_TEST_REAL_GIT" "$@"

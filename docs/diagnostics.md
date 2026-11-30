@@ -52,6 +52,30 @@ Example:
 ╰▶ fix: name a workspace with -C <dir>, or run `pacca setup` inside one to save it
 ```
 
+## PACCA_TOOL_MISSING
+
+- Why: git is not on PATH, and `pacca status` needs it
+- Fix: install git, then run `pacca status` again
+
+Example:
+
+```text
+[PACCA_TOOL_MISSING] git is not on PATH, and `pacca status` needs it
+╰▶ fix: install git, then run `pacca status` again
+```
+
+| Tool | What in pacca needs it | Install page |
+| --- | --- | --- |
+| `git` | `status`, `sync`, `link`, `install`, `up --sync`, and the half-running hints of `up` | <https://git-scm.com/install/> |
+| `docker` | `ps`, `logs`, `compose`, `up`, `migrate`, and `down` | <https://docs.docker.com/get-docker/> |
+| `docker compose` | `ps`, `logs`, `compose`, `up`, `migrate`, and `down` | <https://docs.docker.com/compose/install/> |
+| `openssl` | the session key script, when `up` or `migrate` will run it | <https://openssl-library.org/source/> |
+| `python3` | the session key script, when `up` or `migrate` will run it | <https://www.python.org/downloads/> |
+| `npm` | `install`, for each checkout whose files use it | <https://docs.npmjs.com/downloading-and-installing-node-js-and-npm/> |
+| `pnpm` | `install`, for each checkout whose files use it | <https://pnpm.io/installation> |
+| `uv` | `install`, for each checkout whose files use it | <https://docs.astral.sh/uv/getting-started/installation/> |
+| `node` | the Node version note of `install`, and the launcher | <https://nodejs.org/en/download> |
+
 ## PACCA_UNEXPECTED
 
 - Why: pacca stopped on an error it did not expect

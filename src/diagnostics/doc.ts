@@ -1,4 +1,6 @@
+import type { ProblemCode } from "../domain/problems.ts";
 import { plainStyles } from "../domain/styles.ts";
+import { TOOLS } from "../domain/tools.ts";
 import { createCatalog, ENTRIES, toDiagnostic } from "./catalog.ts";
 import { renderDiagnostic } from "./report.ts";
 
@@ -15,6 +17,18 @@ const section = (diagnostic: ReturnType<typeof toDiagnostic>) => [
   "```",
 ];
 
+const MORE: Partial<Record<ProblemCode, readonly string[]>> = {
+  PACCA_TOOL_MISSING: [
+    "",
+    "| Tool | What in pacca needs it | Install page |",
+    "| --- | --- | --- |",
+    ...Object.entries(TOOLS).map(
+      ([tool, { install, neededBy }]) =>
+        `| \`${tool}\` | ${neededBy} | <${install}> |`
+    ),
+  ],
+};
+
 export const renderDiagnosticsDoc = () => {
   const catalog = createCatalog();
 
@@ -27,6 +41,7 @@ export const renderDiagnosticsDoc = () => {
     ...Object.values(ENTRIES).flatMap(({ example }) => [
       "",
       ...section(toDiagnostic(catalog, example)),
+      ...(MORE[example.code] ?? []),
     ]),
     "",
   ].join("\n");

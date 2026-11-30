@@ -4,6 +4,8 @@ import pkg from "../../package.json" with { type: "json" };
 import { doctor } from "../actions/doctor.ts";
 import type { Host } from "../adapters/host.ts";
 import { watchPipes } from "../adapters/output.ts";
+import { createRunner } from "../adapters/run.ts";
+import type { Runner } from "../adapters/run.ts";
 import { readConfig } from "../adapters/saved.ts";
 import { hasColour, streamStyles } from "../adapters/terminal.ts";
 import { chooseWorkspace } from "../adapters/workspace.ts";
@@ -133,6 +135,7 @@ type Finish = <Result extends Json>(
 
 type Context = ReturnType<typeof prepare> & {
   readonly config: Awaited<ReturnType<typeof readConfig>>;
+  readonly runner: Runner;
 };
 
 const ACTIONS: Partial<
@@ -144,7 +147,7 @@ const ACTIONS: Partial<
 };
 
 const execute =
-  (host: Pick<Host, "cwd" | "env">, finish: Finish) =>
+  (host: Pick<Host, "cwd" | "env" | "stderr">, finish: Finish) =>
   async (invocation: Invocation) => {
     const config = await readConfig(host.env);
 
@@ -162,7 +165,13 @@ const execute =
       throw new Error(`\`pacca ${invocation.command}\` is not built yet`);
     }
 
-    await action({ ...prepared, config }, finish);
+    const runner = createRunner({
+      env: host.env,
+      quiet: invocation.globals.quiet,
+      stderr: host.stderr,
+    });
+
+    await action({ ...prepared, config, runner }, finish);
   };
 
 export const runCli = async (

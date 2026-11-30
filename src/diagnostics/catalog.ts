@@ -141,6 +141,13 @@ export const ENTRIES: Entries = {
         : `${named} is not a workspace: a workspace holds .pacca/checkouts/ or a clone of a repository in the table`;
     },
   },
+  PACCA_TOOL_MISSING: {
+    example: { code: "PACCA_TOOL_MISSING", tool: "git", variant: "status" },
+    fix: ({ tool, variant }) =>
+      `install ${tool}, then run \`pacca ${variant}\` again`,
+    why: ({ tool, variant }) =>
+      `${tool} is not on PATH, and \`pacca ${variant}\` needs it`,
+  },
   PACCA_UNEXPECTED: {
     example: {
       cause: new TypeError(

@@ -1,9 +1,13 @@
 import { spawnSync } from "node:child_process";
 import {
+  accessSync,
+  chmodSync,
+  constants,
   mkdirSync,
   mkdtempSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -18,6 +22,29 @@ export const MAIN = fileURLToPath(
 );
 
 const DOCS = new URL("../../docs/diagnostics.md", import.meta.url).href;
+
+export const FIXTURE_BIN = fileURLToPath(
+  new URL("../fixture/bin", import.meta.url)
+);
+
+export const GIT_VERSION = "2.50.1";
+
+const isExecutableFile = (file: string) => {
+  try {
+    accessSync(file, constants.X_OK);
+  } catch {
+    return false;
+  }
+
+  return statSync(file).isFile();
+};
+
+const REAL_GIT =
+  (process.env.PATH ?? "")
+    .split(path.delimiter)
+    .filter((dir) => dir !== "" && dir !== FIXTURE_BIN)
+    .map((dir) => path.join(dir, "git"))
+    .find((file) => isExecutableFile(file)) ?? "git";
 
 export const problemText = (code: string, why: string, fix: string) =>
   [
@@ -46,6 +73,7 @@ export const makeSandbox = () => {
 
   return {
     ...dirs,
+    root,
     configFile: path.join(dirs.configHome, "pacca", "config.json"),
   };
 };
@@ -58,6 +86,22 @@ export const makeWorkspaceSandbox = () => {
   mkdirSync(path.join(sandbox.cwd, ".pacca", "checkouts"), { recursive: true });
 
   return sandbox;
+};
+
+export const binWith = (
+  { root }: Sandbox,
+  programs: Readonly<Record<string, string>>
+) => {
+  const bin = path.join(root, "bin");
+
+  mkdirSync(bin, { recursive: true });
+
+  for (const [name, script] of Object.entries(programs)) {
+    writeFileSync(path.join(bin, name), `#!/bin/sh\n${script}\n`);
+    chmodSync(path.join(bin, name), 0o755);
+  }
+
+  return bin;
 };
 
 export const writeConfig = (file: string, text: string) => {
@@ -113,7 +157,9 @@ export const processOptions = ({
   env: Object.fromEntries(
     Object.entries({
       HOME: sandbox.home,
-      PATH: process.env.PATH ?? null,
+      PACCA_TEST_GIT_VERSION: GIT_VERSION,
+      PACCA_TEST_REAL_GIT: REAL_GIT,
+      PATH: [FIXTURE_BIN, process.env.PATH ?? ""].join(path.delimiter),
       XDG_CONFIG_HOME: sandbox.configHome,
       ...env,
     }).filter((entry): entry is [string, string] => entry[1] !== null)

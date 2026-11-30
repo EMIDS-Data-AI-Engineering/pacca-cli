@@ -1,5 +1,7 @@
+import type { Variant } from "./commands.ts";
 import type { ExitStatus } from "./exit.ts";
 import type { CheckId } from "./results.ts";
+import type { Tool } from "./tools.ts";
 import type { WorkspaceChoice } from "./workspace.ts";
 
 export type SettingReason =
@@ -51,6 +53,10 @@ export interface ProblemFields {
     readonly cwd: string;
     readonly mayMake: boolean;
   };
+  readonly PACCA_TOOL_MISSING: {
+    readonly tool: Tool;
+    readonly variant: Variant;
+  };
   readonly PACCA_UNEXPECTED: { readonly cause: unknown };
   readonly PACCA_UNKNOWN_COMMAND: {
     readonly closest: string | null;
@@ -80,6 +86,7 @@ export const EXIT_STATUS_BY_CODE = {
   PACCA_INVALID_CONFIG: 2,
   PACCA_INVALID_SETTING: 2,
   PACCA_NO_WORKSPACE: 2,
+  PACCA_TOOL_MISSING: 1,
   PACCA_UNEXPECTED: 1,
   PACCA_UNKNOWN_COMMAND: 2,
   PACCA_UNKNOWN_REPO: 2,
