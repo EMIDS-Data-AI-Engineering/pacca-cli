@@ -116,6 +116,36 @@ describe(createRunner, () => {
     expect(stdout).toBe(`${work}\nfrom the runner\n`);
   });
 
+  it("lays a call's own variables over the runner's environment", async () => {
+    const root = makeRoot();
+
+    const { runner } = runnerIn(root, 'printf "%s %s\\n" "$PROBE" "$KEPT"', {
+      env: { KEPT: "kept", PROBE: "from the runner" },
+    });
+
+    const { stdout } = await runner.run("git", [], {
+      ...AS_STATUS,
+      cwd: root,
+      env: { PROBE: "from the call" },
+    });
+
+    expect(stdout).toBe("from the call kept\n");
+  });
+
+  it.each([
+    { quiet: true, written: ["first\nlast\n"] },
+    { quiet: false, written: [] },
+  ])(
+    "shows a failed child's tail only when quiet kept it off stderr (quiet: $quiet)",
+    ({ quiet, written: expected }) => {
+      const { runner, written } = runnerIn(makeRoot(), "exit 0", { quiet });
+
+      runner.showTail(["first", "last"]);
+
+      expect(written).toStrictEqual(expected);
+    }
+  );
+
   it("passes the child's stderr through, and keeps its last 20 lines", async () => {
     const root = makeRoot();
 

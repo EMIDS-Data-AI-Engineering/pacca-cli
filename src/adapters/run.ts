@@ -70,6 +70,8 @@ const keepTail = () => {
 
 type Writer = Pick<NodeJS.WritableStream, "write">;
 
+type CallEnv = Env & { readonly PATH?: never };
+
 export const createRunner = ({
   env,
   quiet,
@@ -83,11 +85,11 @@ export const createRunner = ({
     file: string,
     program: Program,
     args: readonly string[],
-    cwd: string
+    { cwd, extra }: { readonly cwd: string; readonly extra: CallEnv }
   ) => {
     const child = spawn(file, args, {
       cwd,
-      env,
+      env: { ...env, ...extra },
       argv0: program,
       stdio: ["inherit", "pipe", "pipe"],
     });
@@ -124,7 +126,15 @@ export const createRunner = ({
     run: async (
       program: Program,
       args: readonly string[],
-      { cwd, variant }: { readonly cwd: string; readonly variant: Variant }
+      {
+        cwd,
+        variant,
+        env: extra = {},
+      }: {
+        readonly cwd: string;
+        readonly variant: Variant;
+        readonly env?: CallEnv;
+      }
     ) => {
       const file = await findOnPath(program, env.PATH);
 
@@ -135,11 +145,16 @@ export const createRunner = ({
       }
 
       try {
-        return await start(file, program, args, cwd);
+        return await start(file, program, args, { cwd, extra });
       } catch (error) {
         throw new Error(`could not start ${program} in '${cwd}'`, {
           cause: error,
         });
+      }
+    },
+    showTail: (tail: readonly string[]) => {
+      if (quiet) {
+        stderr.write(tail.map((line) => `${line}\n`).join(""));
       }
     },
   };
