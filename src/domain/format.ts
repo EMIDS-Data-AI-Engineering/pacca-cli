@@ -1,3 +1,31 @@
+const MS_PER_TENTH = 100;
+
+const TENTHS_PER_SECOND = 10;
+
+const TENTHS_SHOWN_BELOW = 100;
+
+const MS_PER_SECOND = 1000;
+
+const MINUTE = 60;
+
+/**
+ * How long something took, such as `4.2s`, `41s`, or `1m 02s`. Tenths are
+ * shown below 10 seconds, after rounding, so that 9.96 seconds reads `10s`.
+ */
+export const durationOf = (ms: number) => {
+  const tenths = Math.round(ms / MS_PER_TENTH);
+
+  if (tenths < TENTHS_SHOWN_BELOW) {
+    return `${(tenths / TENTHS_PER_SECOND).toFixed(1)}s`;
+  }
+
+  const seconds = Math.round(ms / MS_PER_SECOND);
+
+  return seconds < MINUTE
+    ? `${seconds}s`
+    : `${Math.floor(seconds / MINUTE)}m ${String(seconds % MINUTE).padStart(2, "0")}s`;
+};
+
 const CONJUNCTION = new Intl.ListFormat("en", { type: "conjunction" });
 
 export const listOf = (items: readonly string[]) => CONJUNCTION.format(items);

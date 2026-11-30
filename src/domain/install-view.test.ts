@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  durationOf,
-  installRowLine,
-  nodeNote,
-  removeRowLine,
-} from "./install-view.ts";
+import { installRowLine, nodeNote, removeRowLine } from "./install-view.ts";
 import type { InstallEntry } from "./results.ts";
 import { plainStyles } from "./styles.ts";
 import type { Styles } from "./styles.ts";
@@ -25,21 +20,6 @@ const REPO = "pacca-cortex-api";
 const NPM = { kind: "node", tool: "npm" } as const;
 
 const UV = { kind: "python", tool: "uv" } as const;
-
-describe(durationOf, () => {
-  it.each([
-    { ms: 0, shown: "0.0s" },
-    { ms: 4200, shown: "4.2s" },
-    { ms: 9949, shown: "9.9s" },
-    { ms: 9950, shown: "10s" },
-    { ms: 41_000, shown: "41s" },
-    { ms: 59_499, shown: "59s" },
-    { ms: 59_500, shown: "1m 0s" },
-    { ms: 125_000, shown: "2m 5s" },
-  ])("shows $ms ms as $shown", ({ ms, shown }) => {
-    expect(durationOf(ms)).toBe(shown);
-  });
-});
 
 describe(installRowLine, () => {
   it.each([

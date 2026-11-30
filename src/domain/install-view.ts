@@ -1,36 +1,8 @@
-import { listOf } from "./format.ts";
+import { durationOf, listOf } from "./format.ts";
 import type { InstallEntry, InstallRow, RemoveRow } from "./results.ts";
 import type { Styles } from "./styles.ts";
 
 const KIND = { node: "Node", python: "Python" } as const;
-
-const MS_PER_TENTH = 100;
-
-const TENTHS_PER_SECOND = 10;
-
-const TENTHS_SHOWN_BELOW = 100;
-
-const MS_PER_SECOND = 1000;
-
-const MINUTE = 60;
-
-/**
- * How long an install took, such as `4.2s`, `41s`, or `2m 5s`. Tenths are
- * shown below 10 seconds, after rounding, so that 9.96 seconds reads `10s`.
- */
-export const durationOf = (ms: number) => {
-  const tenths = Math.round(ms / MS_PER_TENTH);
-
-  if (tenths < TENTHS_SHOWN_BELOW) {
-    return `${(tenths / TENTHS_PER_SECOND).toFixed(1)}s`;
-  }
-
-  const seconds = Math.round(ms / MS_PER_SECOND);
-
-  return seconds < MINUTE
-    ? `${seconds}s`
-    : `${Math.floor(seconds / MINUTE)}m ${seconds % MINUTE}s`;
-};
 
 const entryText = (entry: InstallEntry, { red, yellow }: Styles) => {
   const packages = `${KIND[entry.kind]} packages`;

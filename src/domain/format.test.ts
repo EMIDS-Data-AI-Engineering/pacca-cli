@@ -4,6 +4,7 @@ import {
   alignRows,
   cell,
   choiceOf,
+  durationOf,
   EMPTY_CELL,
   listOf,
   plural,
@@ -74,5 +75,22 @@ describe(alignRows, () => {
       { row: rows[1], line: "synapse_backend  exited   1" },
       { row: rows[2], line: "mail" },
     ]);
+  });
+});
+
+describe(durationOf, () => {
+  it.each([
+    { ms: 0, shown: "0.0s" },
+    { ms: 4200, shown: "4.2s" },
+    { ms: 9949, shown: "9.9s" },
+    { ms: 9950, shown: "10s" },
+    { ms: 41_000, shown: "41s" },
+    { ms: 59_499, shown: "59s" },
+    { ms: 59_500, shown: "1m 00s" },
+    { ms: 62_000, shown: "1m 02s" },
+    { ms: 125_000, shown: "2m 05s" },
+    { ms: 3_599_000, shown: "59m 59s" },
+  ])("shows $ms ms as $shown", ({ ms, shown }) => {
+    expect(durationOf(ms)).toBe(shown);
   });
 });
