@@ -50,6 +50,17 @@ describe(parseWorktreeList, () => {
     ]);
   });
 
+  it.each([`00${SHA.slice(2)}`, `${SHA.slice(0, -2)}00`])(
+    "keeps a commit that starts or ends with zeros: %s",
+    (head) => {
+      const [worktree] = parseWorktreeList(
+        listOf(["worktree /w/clone", `HEAD ${head}`, "branch refs/heads/dev"])
+      );
+
+      expect(worktree).toHaveProperty("head", head);
+    }
+  );
+
   it("reads a clone's own worktree", () => {
     expect(
       parseWorktreeList(

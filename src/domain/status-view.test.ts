@@ -242,6 +242,36 @@ describe(renderStatus, () => {
     expect(summaryOf(repos)).toBe(summary);
   });
 
+  it("shows a branch with no commit, a checkout at the workspace itself, a count ahead alone, and a gone worktree's directory", () => {
+    expect(
+      renderStatusRows(
+        resultOf([
+          linked(
+            "pacca-cortex-api",
+            "bare",
+            "../../pacca-cortex-api/dev",
+            checkout("", "dev", { ahead: 2, sha: null }),
+            [{ branch: "old", dir: "old-dir", state: "gone" }]
+          ),
+          linked(
+            "pacca-cortex-ui",
+            "bare",
+            "../..",
+            checkout("7777777", "dev", { dir: ".." })
+          ),
+        ]),
+        plainStyles
+      )
+    ).toBe(
+      [
+        "pacca-cortex-api  dev           clean  ↑2",
+        "  ○               old           gone       in old-dir/",
+        "pacca-cortex-ui   dev  7777777  clean      → ../..",
+        "",
+      ].join("\n")
+    );
+  });
+
   it("ends after the summary when there are no hints", () => {
     expect(
       renderStatus(

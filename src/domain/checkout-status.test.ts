@@ -20,8 +20,8 @@ describe(parseCheckoutStatus, () => {
     },
     {
       name: "a branch ahead and behind",
-      fields: [...TRACKING, "# branch.ab +1 -12"],
-      expected: { ahead: 1, behind: 12, branch: "dev", state: "clean" },
+      fields: [...TRACKING, "# branch.ab +10 -12"],
+      expected: { ahead: 10, behind: 12, branch: "dev", state: "clean" },
     },
     {
       name: "a branch with no upstream",
@@ -91,9 +91,12 @@ describe(parseCheckoutStatus, () => {
     );
   });
 
-  it("refuses a branch.ab header it cannot read", () => {
-    expect(() =>
-      parseCheckoutStatus(outputOf(...TRACKING, "# branch.ab ahead"))
-    ).toThrow("git status gave a 'branch.ab' header of 'ahead'");
-  });
+  it.each(["ahead", "+1 -2 extra", "x+1 -2"])(
+    "refuses a branch.ab header of '%s'",
+    (value) => {
+      expect(() =>
+        parseCheckoutStatus(outputOf(...TRACKING, `# branch.ab ${value}`))
+      ).toThrow(`git status gave a 'branch.ab' header of '${value}'`);
+    }
+  );
 });

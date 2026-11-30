@@ -181,6 +181,13 @@ describe(halfRunning, () => {
       ],
     },
     {
+      name: "its worktrees are detached",
+      repos: [
+        repoOf("pacca-cortex-api", "bare", checkout(null)),
+        repoOf("pacca-cortex-ui", "bare", checkout("dev"), [checkout(null)]),
+      ],
+    },
+    {
       name: "only a clone's other worktree has it",
       repos: [
         repoOf("pacca-cortex-api", "bare", checkout("feature/x")),
