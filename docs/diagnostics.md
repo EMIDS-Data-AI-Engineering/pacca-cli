@@ -4,6 +4,42 @@
 
 Each section is one code that pacca prints when a run ends with an error. pacca links each error to its section.
 
+## PACCA_BRANCH_MISSING
+
+- Why: pacca-cortex-api: origin has neither 'dev' nor the fallback 'main'
+- Fix: set PACCA_BRANCH to a branch origin has, or pass `--use pacca-cortex-api=<branch>`
+
+Example:
+
+```text
+[PACCA_BRANCH_MISSING] pacca-cortex-api: origin has neither 'dev' nor the fallback 'main'
+╰▶ fix: set PACCA_BRANCH to a branch origin has, or pass `--use pacca-cortex-api=<branch>`
+```
+
+## PACCA_CANNOT_MAKE_WORKSPACE
+
+- Why: '/home/you/notes', from -C, is not a workspace, and pacca makes one only in a directory that is missing or empty, but it holds 'todo.txt'
+- Fix: give -C a directory that is missing, empty, or a workspace, or move those entries aside
+
+Example:
+
+```text
+[PACCA_CANNOT_MAKE_WORKSPACE] '/home/you/notes', from -C, is not a workspace, and pacca makes one only in a directory that is missing or empty, but it holds 'todo.txt'
+╰▶ fix: give -C a directory that is missing, empty, or a workspace, or move those entries aside
+```
+
+## PACCA_CLONE_UNUSABLE
+
+- Why: pacca-cortex-api: '/home/you/pacca/pacca-cortex-api' exists but is not a git repository
+- Fix: move '/home/you/pacca/pacca-cortex-api' aside, then run `pacca sync` again
+
+Example:
+
+```text
+[PACCA_CLONE_UNUSABLE] pacca-cortex-api: '/home/you/pacca/pacca-cortex-api' exists but is not a git repository
+╰▶ fix: move '/home/you/pacca/pacca-cortex-api' aside, then run `pacca sync` again
+```
+
 ## PACCA_COMPOSE_FAILED
 
 - Why: `docker compose ps --all --format json` exited with status 1: no such service: backend
@@ -62,6 +98,18 @@ Example:
 ```text
 [PACCA_GIT_FAILED] pacca-cortex-api: `git status --porcelain=v2 --branch -z` in '/home/you/pacca/pacca-cortex-api/dev' exited with status 128: fatal: not a git repository (or any of the parent directories): .git
 ╰▶ fix: fix what git reported for pacca-cortex-api, then run `pacca status` again
+```
+
+## PACCA_GIT_NETWORK_FAILED
+
+- Why: pacca-cortex-api: `git fetch -q --prune origin` in '/home/you/pacca/pacca-cortex-api' exited with status 128 on each of 3 tries: fatal: unable to access 'https://github.com/EMIDS-Data-AI-Engineering/pacca-cortex-api.git/': Could not resolve host: github.com
+- Fix: check the network, and that git can reach origin with your credentials, then run `pacca sync` again
+
+Example:
+
+```text
+[PACCA_GIT_NETWORK_FAILED] pacca-cortex-api: `git fetch -q --prune origin` in '/home/you/pacca/pacca-cortex-api' exited with status 128 on each of 3 tries: fatal: unable to access 'https://github.com/EMIDS-Data-AI-Engineering/pacca-cortex-api.git/': Could not resolve host: github.com
+╰▶ fix: check the network, and that git can reach origin with your credentials, then run `pacca sync` again
 ```
 
 ## PACCA_INVALID_CONFIG

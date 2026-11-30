@@ -3,10 +3,14 @@ import type { Diagnostic } from "nostics";
 
 import { BranchSchema } from "../domain/branch.ts";
 import { choiceOf, listOf, shellCommand } from "../domain/format.ts";
+import { gitWords } from "../domain/git-words.ts";
 import type {
+  BranchMissingReason,
   CheckoutReason,
   CheckoutReasonKind,
+  CloneUnusableReason,
   LockUnusableReason,
+  MakeWorkspaceReason,
   ComposeReason,
   ComposeReasonKind,
   ConfigReason,
@@ -215,6 +219,62 @@ const didYouMean = (closest: string | null, rest: string) =>
     ? rest
     : `did you mean '${closest}'? ${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
 
+const EXAMPLE_REPO = "pacca-cortex-api";
+
+const EXAMPLE_REPO_DIR = "/home/you/pacca/pacca-cortex-api";
+
+const triesOf = (tries: number) =>
+  tries > 1 ? ` on each of ${tries} tries` : "";
+
+const SHOWN_ENTRIES = 5;
+
+const entriesOf = (entries: readonly string[]) => {
+  const shown = entries.slice(0, SHOWN_ENTRIES).map((name) => `'${name}'`);
+  const more = entries.length - shown.length;
+
+  return listOf(more > 0 ? [...shown, `${more} more`] : shown);
+};
+
+const MAKE_WORKSPACE = {
+  failed: {
+    fix: (source: string) =>
+      `fix what the cause below says, or give ${source} another directory`,
+    why: (named: string) => `${named} does not exist, and pacca cannot make it`,
+  },
+  "not-directory": {
+    fix: (source: string) =>
+      `give ${source} a directory that is missing, empty, or a workspace`,
+    why: (named: string) => `${named} is not a directory`,
+  },
+  occupied: {
+    fix: (source: string) =>
+      `give ${source} a directory that is missing, empty, or a workspace, or move those entries aside`,
+    why: (named: string, { entries }: MakeWorkspaceReason<"occupied">) =>
+      `${named} is not a workspace, and pacca makes one only in a directory that is missing or empty, but it holds ${entriesOf(entries)}`,
+  },
+} as const;
+
+const makeWorkspaceWhy = (named: string, reason: MakeWorkspaceReason) =>
+  reason.kind === "occupied"
+    ? MAKE_WORKSPACE.occupied.why(named, reason)
+    : MAKE_WORKSPACE[reason.kind].why(named);
+
+const branchMissingWhy = (
+  { branch, repo }: { readonly branch: string; readonly repo: string },
+  reason: BranchMissingReason
+) =>
+  reason.kind === "pinned"
+    ? `${repo}: the branch '${branch}' it was pinned to is neither on origin nor a local branch`
+    : `${repo}: origin has neither '${branch}' nor the fallback '${reason.fallback}'`;
+
+const cloneUnusableWhy = (
+  { dir, repo }: { readonly dir: string; readonly repo: string },
+  reason: CloneUnusableReason
+) =>
+  reason.kind === "not-repository"
+    ? `${repo}: '${dir}' exists but is not a git repository`
+    : `${repo}: origin has '${reason.branch}', but the clone at '${dir}' did not fetch it, so it may be a single-branch or shallow clone`;
+
 type Text<Code extends ProblemCode> = (fields: ProblemFields[Code]) => string;
 
 interface Entry<Code extends ProblemCode> {
@@ -226,6 +286,44 @@ interface Entry<Code extends ProblemCode> {
 type Entries = { readonly [Code in ProblemCode]: Entry<Code> };
 
 export const ENTRIES: Entries = {
+  PACCA_BRANCH_MISSING: {
+    example: {
+      branch: BranchSchema.parse("dev"),
+      code: "PACCA_BRANCH_MISSING",
+      reason: { fallback: BranchSchema.parse("main"), kind: "neither" },
+      repo: EXAMPLE_REPO,
+      variant: "sync",
+    },
+    fix: ({ branch, reason, repo, variant }) =>
+      reason.kind === "pinned"
+        ? `check the branch given for ${repo} in --use or PACCA_USE, or push '${branch}' to origin, ${again(variant)}`
+        : `set PACCA_BRANCH to a branch origin has, or pass \`--use ${repo}=<branch>\``,
+    why: (fields) => branchMissingWhy(fields, fields.reason),
+  },
+  PACCA_CANNOT_MAKE_WORKSPACE: {
+    example: {
+      code: "PACCA_CANNOT_MAKE_WORKSPACE",
+      dir: "/home/you/notes",
+      from: "flag",
+      reason: { entries: ["todo.txt"], kind: "occupied" },
+    },
+    fix: ({ from, reason }) =>
+      MAKE_WORKSPACE[reason.kind].fix(WORKSPACE_SOURCE[from]),
+    why: ({ dir, from, reason }) =>
+      makeWorkspaceWhy(`'${dir}', from ${WORKSPACE_SOURCE[from]},`, reason),
+  },
+  PACCA_CLONE_UNUSABLE: {
+    example: {
+      code: "PACCA_CLONE_UNUSABLE",
+      dir: EXAMPLE_REPO_DIR,
+      reason: { kind: "not-repository" },
+      repo: EXAMPLE_REPO,
+      variant: "sync",
+    },
+    fix: ({ dir, reason, variant }) =>
+      `move '${dir}' aside, ${again(variant)}${reason.kind === "missing-branch" ? ", which clones it afresh" : ""}`,
+    why: (fields) => cloneUnusableWhy(fields, fields.reason),
+  },
   PACCA_COMPOSE_FAILED: {
     example: {
       args: ["ps", "--all", "--format", "json"],
@@ -276,7 +374,7 @@ export const ENTRIES: Entries = {
       code: "PACCA_GIT_FAILED",
       dir: "/home/you/pacca/pacca-cortex-api/dev",
       exit: 128,
-      repo: "pacca-cortex-api",
+      repo: EXAMPLE_REPO,
       signal: null,
       tail: [
         "fatal: not a git repository (or any of the parent directories): .git",
@@ -287,6 +385,25 @@ export const ENTRIES: Entries = {
       `fix what git reported for ${repo}, then run \`pacca ${variant}\` again`,
     why: (fields) =>
       `${fields.repo}: \`${shellCommand(["git", ...fields.args])}\` in '${fields.dir}' ${endingOf(fields)}${lastWords(fields.tail)}`,
+  },
+  PACCA_GIT_NETWORK_FAILED: {
+    example: {
+      args: ["fetch", "-q", "--prune", "origin"],
+      code: "PACCA_GIT_NETWORK_FAILED",
+      dir: EXAMPLE_REPO_DIR,
+      exit: 128,
+      repo: EXAMPLE_REPO,
+      signal: null,
+      tail: [
+        "fatal: unable to access 'https://github.com/EMIDS-Data-AI-Engineering/pacca-cortex-api.git/': Could not resolve host: github.com",
+      ],
+      tries: 3,
+      variant: "sync",
+    },
+    fix: ({ variant }) =>
+      `check the network, and that git can reach origin with your credentials, ${again(variant)}`,
+    why: (fields) =>
+      `${fields.repo}: \`${shellCommand(["git", ...fields.args])}\` in '${fields.dir}' ${endingOf(fields)}${triesOf(fields.tries)}: ${gitWords(fields.tail)}`,
   },
   PACCA_INVALID_CONFIG: {
     example: {
@@ -373,9 +490,9 @@ export const ENTRIES: Entries = {
     example: {
       branch: BranchSchema.parse("feature/login"),
       code: "PACCA_NO_CHECKOUT",
-      dir: "/home/you/pacca/pacca-cortex-api",
+      dir: EXAMPLE_REPO_DIR,
       reason: { kind: "no-branch" },
-      repo: "pacca-cortex-api",
+      repo: EXAMPLE_REPO,
       variant: "link",
     },
     fix: ({ branch, dir, reason, repo, variant }) =>

@@ -4,7 +4,7 @@ import type { ExitStatus } from "./exit.ts";
 import type { RepoName } from "./repos.ts";
 import type { CheckId } from "./results.ts";
 import type { Tool } from "./tools.ts";
-import type { WorkspaceChoice } from "./workspace.ts";
+import type { WorkspaceChoice, WorkspaceSource } from "./workspace.ts";
 
 export type LockUnusableReason = "cannot-make" | "not-directory";
 
@@ -76,6 +76,46 @@ export type CheckoutReason<
   readonly [K in Kind]: { readonly kind: K } & CheckoutReasonFields[K];
 }[Kind];
 
+interface BranchMissingReasonFields {
+  readonly neither: { readonly fallback: Branch };
+  readonly pinned: NoFields;
+}
+
+export type BranchMissingReasonKind = keyof BranchMissingReasonFields;
+
+export type BranchMissingReason<
+  Kind extends BranchMissingReasonKind = BranchMissingReasonKind,
+> = {
+  readonly [K in Kind]: { readonly kind: K } & BranchMissingReasonFields[K];
+}[Kind];
+
+interface CloneUnusableReasonFields {
+  readonly "missing-branch": { readonly branch: Branch };
+  readonly "not-repository": NoFields;
+}
+
+export type CloneUnusableReasonKind = keyof CloneUnusableReasonFields;
+
+export type CloneUnusableReason<
+  Kind extends CloneUnusableReasonKind = CloneUnusableReasonKind,
+> = {
+  readonly [K in Kind]: { readonly kind: K } & CloneUnusableReasonFields[K];
+}[Kind];
+
+interface MakeWorkspaceReasonFields {
+  readonly failed: NoFields;
+  readonly "not-directory": NoFields;
+  readonly occupied: { readonly entries: readonly string[] };
+}
+
+export type MakeWorkspaceReasonKind = keyof MakeWorkspaceReasonFields;
+
+export type MakeWorkspaceReason<
+  Kind extends MakeWorkspaceReasonKind = MakeWorkspaceReasonKind,
+> = {
+  readonly [K in Kind]: { readonly kind: K } & MakeWorkspaceReasonFields[K];
+}[Kind];
+
 interface ServiceReasonFields {
   readonly "no-service": { readonly repo: RepoName };
   readonly several: {
@@ -93,6 +133,23 @@ export type ServiceReason<Kind extends ServiceReasonKind = ServiceReasonKind> =
   }[Kind];
 
 export interface ProblemFields {
+  readonly PACCA_BRANCH_MISSING: {
+    readonly branch: Branch;
+    readonly reason: BranchMissingReason;
+    readonly repo: RepoName;
+    readonly variant: Variant;
+  };
+  readonly PACCA_CANNOT_MAKE_WORKSPACE: {
+    readonly dir: string;
+    readonly from: WorkspaceSource;
+    readonly reason: MakeWorkspaceReason;
+  };
+  readonly PACCA_CLONE_UNUSABLE: {
+    readonly dir: string;
+    readonly reason: CloneUnusableReason;
+    readonly repo: RepoName;
+    readonly variant: Variant;
+  };
   readonly PACCA_COMPOSE_FAILED: {
     readonly args: readonly string[];
     readonly exit: number | null;
@@ -115,6 +172,16 @@ export interface ProblemFields {
     readonly repo: RepoName;
     readonly signal: string | null;
     readonly tail: readonly string[];
+    readonly variant: Variant;
+  };
+  readonly PACCA_GIT_NETWORK_FAILED: {
+    readonly args: readonly string[];
+    readonly dir: string;
+    readonly exit: number | null;
+    readonly repo: RepoName;
+    readonly signal: string | null;
+    readonly tail: readonly string[];
+    readonly tries: number;
     readonly variant: Variant;
   };
   readonly PACCA_INVALID_CONFIG: {
@@ -187,11 +254,15 @@ export type Problem<Code extends ProblemCode = ProblemCode> = {
 }[Code];
 
 export const EXIT_STATUS_BY_CODE = {
+  PACCA_BRANCH_MISSING: 1,
+  PACCA_CANNOT_MAKE_WORKSPACE: 2,
+  PACCA_CLONE_UNUSABLE: 1,
   PACCA_COMPOSE_FAILED: 1,
   PACCA_COMPOSE_UNREADABLE: 1,
   PACCA_DOCKER_DAEMON_DOWN: 1,
   PACCA_DOCTOR_FAILED: 1,
   PACCA_GIT_FAILED: 1,
+  PACCA_GIT_NETWORK_FAILED: 1,
   PACCA_INVALID_CONFIG: 2,
   PACCA_INVALID_SETTING: 2,
   PACCA_LINK_BLOCKED: 1,

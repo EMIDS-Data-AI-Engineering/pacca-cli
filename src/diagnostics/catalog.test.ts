@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { BranchSchema } from "../domain/branch.ts";
+import type { Problem } from "../domain/problems.ts";
 import { createCatalog, ENTRIES, toDiagnostic } from "./catalog.ts";
 
 const catalog = createCatalog();
@@ -193,4 +195,72 @@ describe("PACCA_TOOL_MISSING", () => {
       });
     }
   );
+});
+
+describe("the codes sync adds", () => {
+  const notes = "/home/you/notes";
+  const clone = "/home/you/pacca/pacca-cortex-api";
+
+  it.each([
+    {
+      fix: "check the branch given for pacca-cortex-api in --use or PACCA_USE, or push 'dev' to origin, then run `pacca sync` again",
+      message:
+        "pacca-cortex-api: the branch 'dev' it was pinned to is neither on origin nor a local branch",
+      problem: {
+        ...ENTRIES.PACCA_BRANCH_MISSING.example,
+        reason: { kind: "pinned" },
+      },
+    },
+    {
+      fix: "give -C a directory that is missing, empty, or a workspace",
+      message: `'${notes}', from -C, is not a directory`,
+      problem: {
+        ...ENTRIES.PACCA_CANNOT_MAKE_WORKSPACE.example,
+        reason: { kind: "not-directory" },
+      },
+    },
+    {
+      fix: "fix what the cause below says, or give PACCA_WORKSPACE another directory",
+      message: `'${notes}', from PACCA_WORKSPACE, does not exist, and pacca cannot make it`,
+      problem: {
+        ...ENTRIES.PACCA_CANNOT_MAKE_WORKSPACE.example,
+        from: "variable",
+        reason: { kind: "failed" },
+      },
+    },
+    {
+      fix: "give -C a directory that is missing, empty, or a workspace, or move those entries aside",
+      message: `'${notes}', from -C, is not a workspace, and pacca makes one only in a directory that is missing or empty, but it holds 'a', 'b', 'c', 'd', 'e', and 2 more`,
+      problem: {
+        ...ENTRIES.PACCA_CANNOT_MAKE_WORKSPACE.example,
+        reason: {
+          entries: ["a", "b", "c", "d", "e", "f", "g"],
+          kind: "occupied",
+        },
+      },
+    },
+    {
+      fix: `move '${clone}' aside, then run \`pacca sync\` again, which clones it afresh`,
+      message: `pacca-cortex-api: origin has 'local', but the clone at '${clone}' did not fetch it, so it may be a single-branch or shallow clone`,
+      problem: {
+        ...ENTRIES.PACCA_CLONE_UNUSABLE.example,
+        reason: { branch: BranchSchema.parse("local"), kind: "missing-branch" },
+      },
+    },
+    {
+      fix: "check the network, and that git can reach origin with your credentials, then run `pacca sync` again",
+      message: `pacca-cortex-api: \`git fetch -q --prune origin\` in '${clone}' exited with status 128: fatal: Authentication failed for 'https://github.com/'`,
+      problem: {
+        ...ENTRIES.PACCA_GIT_NETWORK_FAILED.example,
+        tail: ["fatal: Authentication failed for 'https://github.com/'"],
+        tries: 1,
+      },
+    },
+  ] satisfies readonly {
+    readonly fix: string;
+    readonly message: string;
+    readonly problem: Problem;
+  }[])("$problem.code says $message", ({ fix, message, problem }) => {
+    expect(toDiagnostic(catalog, problem)).toMatchObject({ fix, message });
+  });
 });

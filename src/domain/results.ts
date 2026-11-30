@@ -115,3 +115,31 @@ export type LinkResult = Result<{
   readonly link: string;
   readonly previousLink: string | null;
 }>;
+
+export type LeftCause = "diverged" | "uncommitted";
+
+export type SyncHow =
+  | { readonly kind: "fallback" }
+  | { readonly kind: "left"; readonly cause: LeftCause }
+  | { readonly kind: "pinned"; readonly onOrigin: boolean }
+  | { readonly kind: "planned" };
+
+export type SyncRow = Result<{
+  readonly repo: RepoName;
+  readonly branch: string | null;
+  readonly sha: string;
+  readonly how: SyncHow;
+}>;
+
+export type LeftRepo = Result<{
+  readonly repo: RepoName;
+  readonly cause: LeftCause;
+  readonly branch: string | null;
+  readonly target: Branch;
+  readonly message: string;
+}>;
+
+export type SyncResult = Result<{
+  readonly repos: readonly SyncRow[];
+  readonly left: readonly LeftRepo[];
+}>;
