@@ -15,7 +15,13 @@ pacca sets up and runs the Pacca local stack. It clones and updates the 13 Pacca
 
 ## Start pacca
 
-Run pacca from this directory with Node:
+Install pacca's own packages from this directory, once and again after each pull. Use pnpm 12. `package.json` names version 12.23.0 in `devEngines`:
+
+```sh
+pnpm install --frozen-lockfile
+```
+
+Then run pacca with Node:
 
 ```sh
 node src/main.ts --help
@@ -35,6 +41,30 @@ node src/main.ts setup
 ```
 
 `setup` saves the workspace in the config file and writes the launcher `~/.local/bin/pacca`. The launcher runs the entry file that ran `setup` with the `node` that PATH finds. When that `node` is missing or older than 26, the launcher prints `PACCA_NODE_UNUSABLE` and exits 1. `setup` notes when `~/.local/bin` is not on PATH. `pacca setup --remove` takes the launcher and the config file away.
+
+## Remove pacca
+
+Run these in order. Steps 1 to 3 run pacca, so delete this directory last. If you never ran `setup`, use `node src/main.ts` in place of `pacca` and skip step 3.
+
+1. Stop the stack. Its volumes, and so the database, are kept:
+
+   ```sh
+   pacca down
+   ```
+
+2. Remove the packages that `pacca install` put in the checkouts. Only a `node_modules/` or `.venv/` whose stamp shows pacca made it is removed:
+
+   ```sh
+   pacca install --remove
+   ```
+
+3. Remove the launcher `~/.local/bin/pacca` and the config file. The config directory goes too when it is then empty. A `~/.local/bin/pacca` that `setup` did not write stays, and `setup --remove` says so:
+
+   ```sh
+   pacca setup --remove
+   ```
+
+4. Delete this directory. No pacca command removes the workspace's `.pacca/` directory, so delete it by hand if you no longer use the workspace. `sync` also writes a `.ignore` file when the workspace has none. Check whether the `.ignore` is yours before you delete it.
 
 ## Bring the stack up for the first time
 
